@@ -6,6 +6,8 @@ import {
   UserDTO,
   ForgotPasswordResponseData,
   UserPreferenceDTO,
+  DiagnosticResultDTO,
+  DiagnosisHistoryResponseData,
 } from '../types';
 
 const API_BASE = '/api/v1';
@@ -169,3 +171,35 @@ export async function updateMyPreferences(theme: string): Promise<UserPreference
   });
   return handleResponse<UserPreferenceDTO>(response);
 }
+
+export async function diagnoseSkinImage(file: File): Promise<DiagnosticResultDTO> {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append('image', file);
+
+  const headers: HeadersInit = {
+    Accept: 'application/json',
+  };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE}/diagnose`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+  return handleResponse<DiagnosticResultDTO>(response);
+}
+
+export async function fetchDiagnosisHistory(limit = 20, offset = 0): Promise<DiagnosisHistoryResponseData> {
+  const token = getStoredToken();
+  const response = await fetch(`${API_BASE}/diagnose/history?limit=${limit}&offset=${offset}`, {
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token || ''}`,
+    },
+  });
+  return handleResponse<DiagnosisHistoryResponseData>(response);
+}
+

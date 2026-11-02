@@ -128,3 +128,4 @@ async def test_password_reset_flow(async_client: AsyncClient) -> None:
     reuse_res = await async_client.post("/api/v1/auth/reset-password", json=reset_payload)
     assert reuse_res.status_code == 422
     assert reuse_res.json()["error"]["code"] == "RESET_TOKEN_INVALID"
+

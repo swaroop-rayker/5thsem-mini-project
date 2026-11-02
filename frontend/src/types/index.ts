@@ -55,6 +55,19 @@ export interface UserPreferenceDTO {
   updated_at: string;
 }
 
+export interface DiagnosisHistoryItemDTO {
+  id: string;
+  verdict: DiagnosticVerdict;
+  infection_subtype: string | null;
+  confidence_score: number;
+  created_at: string;
+}
+
+export interface DiagnosisHistoryResponseData {
+  total_records: number;
+  items: DiagnosisHistoryItemDTO[];
+}
+
 export interface HardwareTelemetry {
   cuda_available: boolean;
   device_name: string;

@@ -92,3 +92,4 @@ async def test_user_preferences_theme_update(async_client: AsyncClient) -> None:
     )
     assert put_res.status_code == 200
     assert put_res.json()["data"]["theme"] == "high-contrast"
+

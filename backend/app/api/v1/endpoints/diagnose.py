@@ -1,0 +1,132 @@
+"""Diagnosis API endpoints: image inference and diagnostic audit history."""
+
+from fastapi import APIRouter, Depends, File, Header, Query, UploadFile, status
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user
+from app.core.database import get_db_session
+from app.core.envelopes import ResponseEnvelope
+from app.core.security import decode_access_token
+from app.models.diagnosis import Diagnosis
+from app.models.user import User
+from app.schemas.diagnosis import (
+    DiagnosisHistoryItemDTO,
+    DiagnosisHistoryResponseData,
+    DiagnosticResultDTO,
+)
+from app.services.image_processor import process_image_to_tensor, validate_image_payload
+from app.services.model_engine import get_inference_engine
+
+router = APIRouter()
+
+
+async def get_optional_user(
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db_session),
+) -> User | None:
+    """Extracts authenticated user if Bearer token is provided, without enforcing authentication."""
+    if not authorization:
+        return None
+
+    try:
+        parts = authorization.split()
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            payload = decode_access_token(parts[1])
+            user_id = payload.get("sub")
+            if user_id:
+                stmt = select(User).where(User.id == user_id, User.is_active.is_(True))
+                result = await db.execute(stmt)
+                return result.scalar_one_or_none()
+    except Exception:
+        return None
+
+    return None
+
+
+@router.post(
+    "",
+    response_model=ResponseEnvelope[DiagnosticResultDTO],
+    status_code=status.HTTP_200_OK,
+    summary="Run Skin Fungal Infection Diagnosis",
+    description=(
+        "Processes dermatological skin photograph, runs deep learning inference, "
+        "and returns diagnostic verdict."
+    ),
+)
+async def diagnose_skin_image(
+    image: UploadFile = File(..., description="Dermatological skin image file (JPEG, PNG, WebP)"),
+    optional_user: User | None = Depends(get_optional_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> ResponseEnvelope[DiagnosticResultDTO]:
+    """Ingests image, validates dimensions, executes forward pass, and records audit log."""
+    raw_bytes = await image.read()
+
+    # Validate file size and MIME format per F2.AC2 & F2.AC3
+    validate_image_payload(raw_bytes, image.content_type)
+
+    # Process image through EXIF transposition and ImageNet normalization per F3.AC1
+    tensor, _ = process_image_to_tensor(raw_bytes)
+
+    # Execute deep learning forward pass under torch.no_grad() per F3.AC2 & F3.AC3
+    engine = get_inference_engine()
+    result = engine.predict(tensor)
+
+    # If user is authenticated, persist audit history to SQLite database
+    if optional_user:
+        filename = image.filename or "skin_sample.jpg"
+        record = Diagnosis(
+            id=result.diagnosis_id,
+            user_id=optional_user.id,
+            image_filename=filename,
+            verdict=result.verdict,
+            infection_subtype=result.infection_subtype,
+            confidence_score=result.confidence_score,
+            probability_breakdown=result.probability_breakdown,
+            inference_latency_ms=result.execution_metadata.latency_ms,
+            device_used=result.execution_metadata.device,
+        )
+        db.add(record)
+        await db.flush()
+
+    return ResponseEnvelope[DiagnosticResultDTO](data=result)
+
+
+@router.get(
+    "/history",
+    response_model=ResponseEnvelope[DiagnosisHistoryResponseData],
+    summary="Retrieve Diagnosis History",
+    description="Returns paginated audit records for authenticated user.",
+)
+async def get_diagnosis_history(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> ResponseEnvelope[DiagnosisHistoryResponseData]:
+    """Retrieves paginated diagnosis history ordered by most recent."""
+    count_stmt = select(func.count(Diagnosis.id)).where(Diagnosis.user_id == current_user.id)
+    total = (await db.execute(count_stmt)).scalar_one() or 0
+
+    query = (
+        select(Diagnosis)
+        .where(Diagnosis.user_id == current_user.id)
+        .order_by(Diagnosis.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    records = (await db.execute(query)).scalars().all()
+
+    items = [
+        DiagnosisHistoryItemDTO(
+            id=rec.id,
+            verdict=rec.verdict,
+            infection_subtype=rec.infection_subtype,
+            confidence_score=rec.confidence_score,
+            created_at=rec.created_at.isoformat(),
+        )
+        for rec in records
+    ]
+
+    data = DiagnosisHistoryResponseData(total_records=total, items=items)
+    return ResponseEnvelope[DiagnosisHistoryResponseData](data=data)

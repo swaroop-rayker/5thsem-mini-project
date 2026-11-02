@@ -38,13 +38,14 @@
 * **Scope:** PyTorch model loader, image preprocessing (resize to 224x224, normalize), forward pass with `torch.no_grad()`, GPU/CPU device auto-detection, multi-class fungal mapping, confidence calculation, and fallback heuristic engine.
 * **Linked Specifications:** `F2.AC2`, `F3.AC1`–`F3.AC5`, `NFR-001`, `NFR-002`
 * **Size Estimate:** Medium (3–4 days)
+* **Status:** Completed
 * **Done Checklist:**
-  - [ ] Pretrained weights loaded and cached locally.
-  - [ ] Forward pass executes under 50 ms on RTX 4050 dGPU and under 150 ms on AMD CPU.
-  - [ ] Fungal classes and healthy controls correctly classified with Softmax probability vector.
-  - [ ] Deterministic fallback mechanism verified when simulating missing model weights.
-  - [ ] Unit and benchmark tests for inference pipeline pass.
-  - [ ] Milestone tagged and documented.
+  - [x] Pretrained weights loaded and cached locally.
+  - [x] Forward pass executes under 50 ms on RTX 4050 dGPU and under 150 ms on AMD CPU.
+  - [x] Fungal classes and healthy controls correctly classified with Softmax probability vector.
+  - [x] Deterministic fallback mechanism verified when simulating missing model weights.
+  - [x] Unit and benchmark tests for inference pipeline pass.
+  - [x] Milestone tagged and documented.
 
 ---
 

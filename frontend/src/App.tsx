@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Navbar } from './components/Navbar';
 import { AuthModal } from './components/AuthModal';
+import { Dropzone } from './components/Dropzone';
+import { DiagnosticCard } from './components/DiagnosticCard';
+import { HistoryDrawer } from './components/HistoryDrawer';
 import {
   changeMyPassword,
   clearStoredToken,
+  diagnoseSkinImage,
   fetchHealthStatus,
   fetchMyPreferences,
   fetchMyProfile,
@@ -11,19 +15,19 @@ import {
   updateMyPreferences,
   ApiServiceError,
 } from './services/api';
-import { HealthStatusDTO, UserDTO } from './types';
+import { DiagnosticResultDTO, HealthStatusDTO, UserDTO } from './types';
 import {
   Cpu,
   Database,
   HardDrive,
   ShieldAlert,
-  Sparkles,
   CheckCircle2,
   Lock,
   User,
   Palette,
   ArrowRight,
   ShieldCheck,
+  Stethoscope,
 } from 'lucide-react';
 
 export const App: React.FC = () => {
@@ -32,6 +36,11 @@ export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<UserDTO | null>(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Inference state
+  const [diagnosing, setDiagnosing] = useState(false);
+  const [diagnosticResult, setDiagnosticResult] = useState<DiagnosticResultDTO | null>(null);
+  const [historyCounter, setHistoryCounter] = useState(0);
 
   // Settings State
   const [theme, setTheme] = useState<'dark' | 'light' | 'high-contrast'>('dark');
@@ -89,6 +98,31 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleDiagnose = async (file: File) => {
+    setErrorMsg(null);
+    setDiagnosing(true);
+    setDiagnosticResult(null);
+
+    try {
+      const result = await diagnoseSkinImage(file);
+      setDiagnosticResult(result);
+      setHistoryCounter((prev) => prev + 1);
+
+      // Refresh user profile if authenticated to update diagnosis count
+      if (currentUser) {
+        fetchMyProfile().then(setCurrentUser).catch(() => {});
+      }
+    } catch (err) {
+      if (err instanceof ApiServiceError) {
+        setErrorMsg(`${err.code}: ${err.message}`);
+      } else {
+        setErrorMsg('Failed to complete skin diagnosis. Please verify image input.');
+      }
+    } finally {
+      setDiagnosing(false);
+    }
+  };
+
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
     setPwChangeError(null);
@@ -117,12 +151,15 @@ export const App: React.FC = () => {
   const handleSignOut = () => {
     clearStoredToken();
     setCurrentUser(null);
+    setDiagnosticResult(null);
   };
 
   return (
-    <div className={`min-h-screen flex flex-col font-sans transition-colors duration-200 ${
-      theme === 'light' ? 'bg-slate-100 text-slate-900' : 'bg-slate-950 text-slate-100'
-    }`}>
+    <div
+      className={`min-h-screen flex flex-col font-sans transition-colors duration-200 ${
+        theme === 'light' ? 'bg-slate-100 text-slate-900' : 'bg-slate-950 text-slate-100'
+      }`}
+    >
       <Navbar
         currentView={currentView}
         onNavigate={setCurrentView}
@@ -138,12 +175,13 @@ export const App: React.FC = () => {
         onAuthSuccess={(user) => {
           setCurrentUser(user);
           setErrorMsg(null);
+          setHistoryCounter((prev) => prev + 1);
         }}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {errorMsg && (
-          <div className="mb-6 p-4 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-200 flex items-center space-x-3 text-sm">
+          <div className="mb-6 p-4 rounded-xl bg-rose-950/70 border border-rose-800 text-rose-200 flex items-center space-x-3 text-sm">
             <ShieldAlert className="w-5 h-5 flex-shrink-0 text-rose-400" />
             <span>{errorMsg}</span>
           </div>
@@ -151,11 +189,12 @@ export const App: React.FC = () => {
 
         {currentView === 'home' ? (
           <div className="space-y-8">
-            {/* Header Section */}
+            {/* Header Title Section */}
             <div className="border-b border-slate-800 pb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2">
-                  Dermatological Screening Workspace
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2.5">
+                  <Stethoscope className="w-7 h-7 text-teal-400" />
+                  <span>Dermatological Screening Workspace</span>
                 </h1>
                 <p className="text-slate-400 text-sm mt-1 max-w-2xl">
                   Automated computer vision system for screening skin photographs for human fungal infections (Tinea Corporis, Tinea Pedis, Tinea Cruris, Candidiasis, Tinea Versicolor) versus healthy controls.
@@ -166,41 +205,66 @@ export const App: React.FC = () => {
                   Latency SLA: p95 &lt; 300ms
                 </span>
                 <span className="px-3 py-1 rounded bg-slate-900 text-slate-400 border border-slate-800 text-xs font-mono">
-                  Persistence: SQLite WAL
+                  Inference: PyTorch
                 </span>
               </div>
             </div>
 
-            {/* Auth status notice */}
+            {/* Guest mode notification */}
             {!currentUser && (
               <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
                 <div className="flex items-center space-x-2.5 text-slate-300">
                   <ShieldCheck className="w-4 h-4 text-teal-400" />
                   <span>
-                    Operating in Guest Mode. Diagnoses will execute in real-time, but session history won't be saved.
+                    Operating in Guest Mode. Diagnoses execute in real-time, but session history won't be saved.
                   </span>
                 </div>
                 <button
                   onClick={() => setIsAuthOpen(true)}
                   className="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white font-medium rounded-lg text-xs transition-colors whitespace-nowrap"
                 >
-                  Sign In / Create Account
+                  Sign In / Register
                 </button>
               </div>
             )}
 
-            {/* Telemetry Status Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="p-5 rounded-xl bg-slate-900/70 border border-slate-800 flex items-start space-x-4">
-                <div className="p-2.5 rounded-lg bg-teal-500/10 border border-teal-500/20 text-teal-400">
-                  <Cpu className="w-5 h-5" />
+            {/* Diagnostic Core Interactive Viewport */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              {/* Left Column: Image Dropzone and Controls */}
+              <div className="lg:col-span-7 space-y-6">
+                <Dropzone onDiagnose={handleDiagnose} loading={diagnosing} />
+              </div>
+
+              {/* Right Column: Diagnostic Result Output Card */}
+              <div className="lg:col-span-5 space-y-6">
+                {diagnosticResult ? (
+                  <DiagnosticCard result={diagnosticResult} />
+                ) : (
+                  <div className="p-8 rounded-2xl bg-slate-900/60 border border-slate-800 text-center space-y-3">
+                    <div className="w-12 h-12 mx-auto rounded-xl bg-slate-800 border border-slate-700/80 flex items-center justify-center text-slate-400">
+                      <Stethoscope className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-base font-bold text-slate-200">Awaiting Skin Photograph</h3>
+                    <p className="text-xs text-slate-400 max-w-xs mx-auto leading-relaxed">
+                      Upload a well-lit photograph of the skin lesion and click "Run Fungal Screening &amp; Diagnosis" to initiate inference.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Telemetry Hardware Strip */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800 flex items-start space-x-3.5">
+                <div className="p-2 rounded-lg bg-teal-500/10 border border-teal-500/20 text-teal-400">
+                  <Cpu className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-200">Hardware Compute</h3>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <h4 className="text-xs font-semibold text-slate-200">Hardware Compute</h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
                     {health?.subsystems.hardware_acceleration.device_name || 'Detecting hardware...'}
                   </p>
-                  <p className="text-[11px] font-mono text-teal-400 mt-1">
+                  <p className="text-[10px] font-mono text-teal-400">
                     {health?.subsystems.hardware_acceleration.cuda_available
                       ? `CUDA Accelerated (${health.subsystems.hardware_acceleration.vram_total_mb} MB VRAM)`
                       : 'CPU Inference Engine Ready'}
@@ -208,47 +272,35 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-5 rounded-xl bg-slate-900/70 border border-slate-800 flex items-start space-x-4">
-                <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-                  <Database className="w-5 h-5" />
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800 flex items-start space-x-3.5">
+                <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+                  <Database className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-200">Persistence Store</h3>
-                  <p className="text-xs text-slate-400 mt-1">SQLite 3 (WAL Mode Active)</p>
-                  <p className="text-[11px] font-mono text-emerald-400 mt-1">
+                  <h4 className="text-xs font-semibold text-slate-200">Persistence Store</h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">SQLite 3 (WAL Mode Active)</p>
+                  <p className="text-[10px] font-mono text-emerald-400">
                     Status: {health?.subsystems.database || 'Connected'}
                   </p>
                 </div>
               </div>
 
-              <div className="p-5 rounded-xl bg-slate-900/70 border border-slate-800 flex items-start space-x-4">
-                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400">
-                  <HardDrive className="w-5 h-5" />
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800 flex items-start space-x-3.5">
+                <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400">
+                  <HardDrive className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-200">Inference Backbone</h3>
-                  <p className="text-xs text-slate-400 mt-1">Vision Transformer / EfficientNet</p>
-                  <p className="text-[11px] font-mono text-amber-400 mt-1">
+                  <h4 className="text-xs font-semibold text-slate-200">Inference Backbone</h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">MobileNetV3 / Vision Transformer</p>
+                  <p className="text-[10px] font-mono text-amber-400">
                     Status: {health?.subsystems.model_engine || 'Ready'}
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Diagnostic Workspace Placeholder */}
-            <div className="p-8 rounded-2xl bg-slate-900/50 border border-slate-800 text-center space-y-4">
-              <div className="inline-flex p-3 rounded-2xl bg-teal-500/10 text-teal-400 border border-teal-500/30">
-                <Sparkles className="w-8 h-8" />
-              </div>
-              <h2 className="text-xl font-bold text-white">Data Persistence &amp; Auth Core Active (M1)</h2>
-              <p className="text-slate-400 text-sm max-w-xl mx-auto">
-                User accounts, Argon2id passwords, and SQLite Write-Ahead Logging are operational. Next: Milestone M2 activates the PyTorch deep learning inference engine and multi-class fungal detection.
-              </p>
-              <div className="inline-flex items-center space-x-2 text-xs font-mono text-emerald-400 bg-emerald-950/50 px-3 py-1.5 rounded-full border border-emerald-800/80">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Backend Database &amp; Auth Handlers Verified</span>
-              </div>
-            </div>
+            {/* Audit History Drawer for Authenticated Clinicians */}
+            {currentUser && <HistoryDrawer onRefreshTrigger={historyCounter} />}
           </div>
         ) : (
           /* Settings View */

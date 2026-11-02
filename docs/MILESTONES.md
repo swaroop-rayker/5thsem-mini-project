@@ -53,13 +53,14 @@
 * **Scope:** React + TypeScript UI development: diagnostic drag-and-drop workspace, client-side preview and dimension check, "Diagnose" action trigger, medical verdict card with animated probability bars, and settings page (Profile, Security, Appearance).
 * **Linked Specifications:** `F2.AC1`, `F2.AC4`, `F4.AC1`–`F4.AC4`, `F5.AC1`–`F5.AC3`, `NFR-006`
 * **Size Estimate:** Medium-Large (4–5 days)
+* **Status:** Completed
 * **Done Checklist:**
-  - [ ] Non-generic clinical design tokens implemented; zero cookie-cutter template feel.
-  - [ ] Drag-and-drop file upload displays image thumbnail and metadata immediately.
-  - [ ] "Diagnose" button triggers API call and displays animated results within latency target.
-  - [ ] Probability disclosure toggle expands/collapses detailed class percentages.
-  - [ ] Settings page allows theme switching (Dark, Light, High-Contrast) persisting in localStorage.
-  - [ ] Milestone tagged and documented.
+  - [x] Non-generic clinical design tokens implemented; zero cookie-cutter template feel.
+  - [x] Drag-and-drop file upload displays image thumbnail and metadata immediately.
+  - [x] "Diagnose" button triggers API call and displays animated results within latency target.
+  - [x] Probability disclosure toggle expands/collapses detailed class percentages.
+  - [x] Settings page allows theme switching (Dark, Light, High-Contrast) persisting in localStorage.
+  - [x] Milestone tagged and documented.
 
 ---
 

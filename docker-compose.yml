@@ -41,3 +41,4 @@ volumes:
     driver: local
   model_weights:
     driver: local
+

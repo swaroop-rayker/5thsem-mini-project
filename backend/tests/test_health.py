@@ -31,3 +31,4 @@ async def test_root_endpoint_returns_metadata(async_client: AsyncClient) -> None
     assert "project" in payload
     assert "version" in payload
     assert payload["documentation"] == "/docs"
+

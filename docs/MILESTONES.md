@@ -24,12 +24,13 @@
 * **Scope:** SQLite WAL setup with SQLAlchemy 2.0 Async, user registration, Argon2id password hashing, JWT issue/validation, password reset flow with console logging, and user settings profile endpoints.
 * **Linked Specifications:** `F1.AC1`–`F1.AC5`, `F5.AC1`, `F5.AC2`, `NFR-004`
 * **Size Estimate:** Medium (2–3 days)
+* **Status:** Completed
 * **Done Checklist:**
-  - [ ] User registration, login, and token generation functioning.
-  - [ ] Password reset token generated, logged to console, and successfully consumed to update password.
-  - [ ] Integration tests pass against real SQLite WAL database (zero mocks).
-  - [ ] Unified error envelope verified for invalid credentials and duplicate emails.
-  - [ ] Milestone tagged and documented.
+  - [x] User registration, login, and token generation functioning.
+  - [x] Password reset token generated, logged to console, and successfully consumed to update password.
+  - [x] Integration tests pass against real SQLite WAL database (zero mocks).
+  - [x] Unified error envelope verified for invalid credentials and duplicate emails.
+  - [x] Milestone tagged and documented.
 
 ---
 

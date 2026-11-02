@@ -45,6 +45,16 @@ export interface AuthResponseData {
   token: AuthTokenDTO;
 }
 
+export interface ForgotPasswordResponseData {
+  message: string;
+  dev_reset_token?: string | null;
+}
+
+export interface UserPreferenceDTO {
+  theme: string;
+  updated_at: string;
+}
+
 export interface HardwareTelemetry {
   cuda_available: boolean;
   device_name: string;

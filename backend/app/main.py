@@ -1,5 +1,7 @@
 """Main FastAPI application entrypoint for Skin Fungal Detection System."""
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request, status
@@ -10,10 +12,20 @@ from fastapi.responses import JSONResponse
 from app import __version__
 from app.api.v1.router import api_v1_router
 from app.core.config import get_settings
+from app.core.database import init_db
 from app.core.envelopes import current_utc_iso
 from app.core.exceptions import AppError
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    """Manages application startup and shutdown hooks."""
+    # Initialize relational database tables on startup
+    await init_db()
+    yield
+
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -22,6 +34,7 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
+    lifespan=lifespan,
 )
 
 # Configure Cross-Origin Resource Sharing (CORS)

@@ -1,15 +1,26 @@
 import React from 'react';
-import { Activity, Sliders, Stethoscope } from 'lucide-react';
+import { Activity, LogIn, LogOut, Sliders, Stethoscope, UserCheck } from 'lucide-react';
+import { UserDTO } from '../types';
 
 interface NavbarProps {
   currentView: 'home' | 'settings';
   onNavigate: (view: 'home' | 'settings') => void;
   systemHealthy?: boolean;
+  currentUser: UserDTO | null;
+  onOpenAuth: () => void;
+  onSignOut: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, systemHealthy = true }) => {
+export const Navbar: React.FC<NavbarProps> = ({
+  currentView,
+  onNavigate,
+  systemHealthy = true,
+  currentUser,
+  onOpenAuth,
+  onSignOut,
+}) => {
   return (
-    <header className="w-full border-b border-slate-800 bg-slate-900/90 backdrop-blur-md sticky top-0 z-50">
+    <header className="w-full border-b border-slate-800 bg-slate-900/90 backdrop-blur-md sticky top-0 z-40">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         <div className="flex items-center space-x-3 cursor-pointer" onClick={() => onNavigate('home')}>
           <div className="p-2 rounded-lg bg-teal-500/10 border border-teal-500/30 text-teal-400">
@@ -24,7 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, systemH
         </div>
 
         <nav className="flex items-center space-x-3">
-          <div className="flex items-center space-x-1 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-xs">
+          <div className="hidden md:flex items-center space-x-1 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-xs">
             <Activity className={`w-3.5 h-3.5 ${systemHealthy ? 'text-emerald-400 animate-pulse' : 'text-amber-400'}`} />
             <span className="text-slate-300 font-medium">
               {systemHealthy ? 'Model Engine Ready' : 'Connecting Engine...'}
@@ -51,8 +62,32 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, systemH
             }`}
           >
             <Sliders className="w-4 h-4" />
-            <span>Settings</span>
+            <span className="hidden sm:inline">Settings</span>
           </button>
+
+          {currentUser ? (
+            <div className="flex items-center space-x-2 pl-2 border-l border-slate-800">
+              <div className="hidden sm:flex items-center space-x-1.5 px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700/80 text-xs text-teal-300">
+                <UserCheck className="w-3.5 h-3.5" />
+                <span className="max-w-[120px] truncate">{currentUser.email}</span>
+              </div>
+              <button
+                onClick={onSignOut}
+                title="Sign Out"
+                className="p-1.5 rounded-md text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={onOpenAuth}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-md text-sm font-medium transition-colors"
+            >
+              <LogIn className="w-4 h-4 text-teal-400" />
+              <span>Sign In</span>
+            </button>
+          )}
         </nav>
       </div>
     </header>

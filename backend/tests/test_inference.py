@@ -1,10 +1,12 @@
-"""Integration and benchmark tests for image preprocessing, PyTorch inference, and diagnostic APIs."""
+"""Integration and benchmark tests for image preprocessing, PyTorch inference,
+and diagnostic APIs."""
 
 import io
-from PIL import Image
+
 import pytest
 import torch
 from httpx import AsyncClient
+from PIL import Image
 
 from app.schemas.diagnosis import CLASS_LABELS
 from app.services.image_processor import process_image_to_tensor, validate_image_payload
@@ -43,7 +45,8 @@ async def test_corrupted_image_rejected() -> None:
 
 @pytest.mark.asyncio
 async def test_inference_engine_forward_pass_and_latency() -> None:
-    """Verifies that forward pass executes within latency target and produces valid probabilities."""
+    """Verifies that forward pass executes within latency target and produces
+    valid probabilities."""
     engine = get_inference_engine()
     dummy_input = torch.randn(1, 3, 224, 224)
 

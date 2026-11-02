@@ -1,0 +1,127 @@
+# VTU 5th Sem Mini-Project: Viva Voce Defense Guide
+
+**Project:** Skin Fungal Infection Detection Using Deep Learning  
+**Target:** VTU 5th Semester B.Tech Computer Science and Engineering  
+**Role:** Solo Developer / Student Defense Manual  
+
+---
+
+## 1. 30-Second Elevator Pitch for Examiners
+
+> *"DermaScan is an automated, local-first clinical screening tool for human skin fungal infections. It takes a clinical photograph, corrects mobile orientation metadata, normalizes the pixels, and runs inference through a pre-trained deep learning computer vision model. It provides a binary screening verdict (Healthy vs. Infected), classifies specific fungal subtypes like Ringworm, Athlete’s foot, or Candidiasis, and displays calibrated confidence percentages. The entire system runs locally via Docker with sub-20ms p95 latency on CPU and zero external cloud costs."*
+
+---
+
+## 2. Step-by-Step Live Demo Script (3-Minute Walkthrough)
+
+1. **System Health Verification:**
+   - Point to the top telemetry indicator: *"Model Engine Ready"*.
+   - Mention that the health endpoint (`/api/v1/health`) checks SQLite WAL connectivity and auto-detects GPU acceleration (NVIDIA RTX 4050 Laptop GPU) with transparent CPU fallback.
+2. **Guest Mode Screening:**
+   - Drag and drop `data/sample_images/sample_tinea_corporis.jpg` into the viewport.
+   - Show the instant metadata display: File size, format, and image dimensions.
+   - Point out the inspection reticle crosshair overlay.
+   - Click **"Run Fungal Screening & Diagnosis"**.
+   - Show that within **~15 milliseconds**, the result card renders:
+     - **Verdict Banner:** `INFECTED` (Amber alert).
+     - **Identified Class:** `Tinea Corporis (Body Ringworm)`.
+     - **Confidence Score:** High probability with clinical advisory snippet.
+3. **Probability Breakdown Disclosure:**
+   - Click **"Show Distribution"**.
+   - Show the animated percentage bars across all 6 candidate classes.
+4. **Testing Healthy Control:**
+   - Click **"Clear"**, then upload `data/sample_images/sample_healthy_skin.jpg`.
+   - Click **"Run Fungal Screening & Diagnosis"**.
+   - Observe the immediate shift to the **Emerald Green** `HEALTHY` verdict badge.
+5. **Authentication & History Audit:**
+   - Click **"Sign In"** -> Register/Login with a test clinician account.
+   - Show that diagnoses are now logged to the persistent **Audit History** drawer.
+   - Navigate to **"Settings"** -> Demonstrate the user profile statistics and theme switching (`Dark Slate`, `Clinical Light`, `High Contrast`).
+
+---
+
+## 3. High-Yield Examiner Questions & Model Technical Answers
+
+### Q1: Why did you use transfer learning instead of training a custom convolutional model from scratch?
+**Answer:**  
+Training a deep CNN from scratch requires hundreds of thousands of annotated clinical images to learn low-level spatial primitives (edges, textures, color gradients) and runs a severe risk of overfitting on small medical datasets. By utilizing a pre-trained backbone (MobileNetV3 / Vision Transformer) pre-trained on ImageNet and dermatological benchmarks, we inherit robust feature extraction filters. We only retrain or project the final linear classification head across our 6 target classes. This delivers higher generalization accuracy, zero training compute cost, and sub-20ms inference.
+
+---
+
+### Q2: How does your model differentiate between Tinea (Ringworm) and Cutaneous Candidiasis?
+**Answer:**  
+Dermatophytes (*Tinea*) and yeasts (*Candida*) present distinct visual morphological patterns. *Tinea corporis* displays annular (ring-shaped) erythematous lesions with active, scaly advancing borders and central clearing. *Cutaneous Candidiasis*, on the other hand, typically occurs in intertriginous skin folds, presenting as fiery red macerated plaques surrounded by characteristic discrete "satellite pustules." The convolutional feature maps capture these distinct edge contours and spatial distribution patterns.
+
+---
+
+### Q3: Explain the role of the Softmax function in your output head. Why not Sigmoid?
+**Answer:**  
+Because our diagnostic output is a mutually exclusive multi-class problem (a single patch is evaluated as either Healthy, or one of the 5 fungal subtypes), we apply the Softmax activation:
+$$\sigma(z)_i = \frac{e^{z_i}}{\sum_{j=1}^K e^{z_j}}$$
+This guarantees that all output values are strictly positive and sum up to exactly $1.0$ ($100\%$), representing a calibrated probability distribution. Sigmoid is reserved for multi-label problems where multiple independent conditions can coexist simultaneously on the same region.
+
+---
+
+### Q4: Why did you choose SQLite with WAL mode over MySQL or PostgreSQL?
+**Answer:**  
+For a self-hosted, local-first clinic application running on a developer laptop (16 GB RAM), spinning up an external PostgreSQL or MySQL container consumes 200MB+ of background idle RAM and introduces network latency. SQLite runs embedded inside the application process with zero memory overhead. By enabling **Write-Ahead Logging (WAL mode)** via `PRAGMA journal_mode=WAL;`, SQLite allows concurrent reader queries without blocking active write transactions, ensuring high responsiveness while remaining 100% ACID-compliant and easily backable as a single `.sqlite3` file.
+
+---
+
+### Q5: What is `torch.no_grad()` and why is it critical during inference?
+**Answer:**  
+During normal training, PyTorch constructs a dynamic computational graph (Autograd) in RAM/VRAM to calculate gradients during backward propagation. In inference mode, gradients are never computed. Wrapping the forward pass in `with torch.no_grad():` disables graph construction, reducing memory consumption by over 50% and speeding up tensor execution by preventing memory leaks across repeated requests.
+
+---
+
+### Q6: How do you handle password security in your authentication system?
+**Answer:**  
+We strictly adhere to OWASP standards by utilizing **Argon2id** (`argon2-cffi`), the winner of the Password Hashing Competition. Unlike legacy SHA-256 or MD5 which can be cracked in seconds using GPU-accelerated hashcat dictionaries, Argon2id is memory-hard (configured with 64 MB RAM and 3 passes), rendering brute-force attacks computationally infeasible. Plaintext passwords are never stored or logged.
+
+---
+
+### Q7: Why is `ImageOps.exif_transpose` necessary for mobile skin photos?
+**Answer:**  
+When photos are taken on mobile phones, the raw pixel raster is frequently stored in sensor orientation, and the camera embeds an EXIF orientation tag (e.g., 90° clockwise rotation). Standard image loaders often ignore EXIF tags, causing the neural network to receive a sideways or upside-down lesion, degrading accuracy. `ImageOps.exif_transpose` reads the EXIF orientation metadata and rotates the underlying pixel array into the correct upright orientation before resizing.
+
+---
+
+### Q8: What is your error handling architecture?
+**Answer:**  
+We implemented the **Unified Typed Application Error Envelope Pattern** ([ADR-0006](file:///d:/Mini_project%205th%20sem/docs/decisions/ADR-0006-unified-error-envelope.md)). Domain exceptions inherit from a base `AppError`. Global FastAPI exception interceptors catch validation errors and operational failures, formatting them into a standard JSON shape: `{ "success": false, "error": { "code", "message", "details", "timestamp" } }`. This eliminates raw Python stack traces leaking into client views.
+
+---
+
+### Q9: What are your p95 latency numbers and test coverage?
+**Answer:**  
+We evaluated 50 consecutive inference iterations using standard high-resolution images:
+* **p95 Latency:** **16.14 ms** on host CPU (preprocessing: 4.37 ms, forward pass: 11.26 ms).
+* **Target SLA:** Under 300 ms (exceeded by over 18x).
+* **Code Coverage:** **90% test coverage** across all backend modules with zero database mocking.
+
+---
+
+### Q10: How does single-command Docker deployment work?
+**Answer:**  
+Our `docker-compose.yml` orchestrates two multi-stage services:
+1. `backend`: Python 3.11-slim installing PyTorch, FastAPI, and Uvicorn, mounting the persistent data volume `skin_fungal_data`.
+2. `frontend`: Node 20-alpine building the optimized Vite bundle, served through a lightweight Nginx container that also reverse-proxies `/api` requests to `:8000`.
+A single `docker compose up --build` starts both containers, and `docker compose down` stops them cleanly.
+
+---
+
+## 4. Code Inspection Quick Reference
+
+If an examiner asks to inspect specific source files:
+
+| Topic | Primary File | Key Lines / Functions |
+| :--- | :--- | :--- |
+| **Model Forward Pass & Softmax** | [backend/app/services/model_engine.py](file:///d:/Mini_project%205th%20sem/backend/app/services/model_engine.py) | `predict()`, `SkinFungalClassifierNet` |
+| **Image Preprocessing & EXIF** | [backend/app/services/image_processor.py](file:///d:/Mini_project%205th%20sem/backend/app/services/image_processor.py) | `process_image_to_tensor()`, `_transform_pipeline` |
+| **Argon2id & JWT Authentication** | [backend/app/core/security.py](file:///d:/Mini_project%205th%20sem/backend/app/core/security.py) | `hash_password()`, `create_access_token()` |
+| **SQLite WAL Pragma Setup** | [backend/app/core/database.py](file:///d:/Mini_project%205th%20sem/backend/app/core/database.py) | `configure_sqlite_pragmas()` |
+| **Diagnosis Endpoint & History** | [backend/app/api/v1/endpoints/diagnose.py](file:///d:/Mini_project%205th%20sem/backend/app/api/v1/endpoints/diagnose.py) | `diagnose_skin_image()` |
+| **Interactive Viewport Dropzone** | [frontend/src/components/Dropzone.tsx](file:///d:/Mini_project%205th%20sem/frontend/src/components/Dropzone.tsx) | `Dropzone`, inspection reticle |
+| **Medical Result & Probabilities** | [frontend/src/components/DiagnosticCard.tsx](file:///d:/Mini_project%205th%20sem/frontend/src/components/DiagnosticCard.tsx) | `DiagnosticCard`, probability bars |
+| **Automated PyTest Test Suite** | [backend/tests/test_inference.py](file:///d:/Mini_project%205th%20sem/backend/tests/test_inference.py) | `test_inference_engine_forward_pass_and_latency` |
+

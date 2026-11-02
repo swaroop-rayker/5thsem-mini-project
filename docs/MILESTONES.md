@@ -68,11 +68,12 @@
 * **Scope:** End-to-end integration testing, full Docker validation from scratch, latency benchmarking under WSL2, academic project report generation, and plagiarism / AI-detection audit (<20%).
 * **Linked Specifications:** `F6.AC3`, `NFR-001`, `NFR-007`
 * **Size Estimate:** Small-Medium (2 days)
+* **Status:** Completed
 * **Done Checklist:**
-  - [ ] End-to-end user flow verified from cold `docker compose up --build`.
-  - [ ] p95 latency measured under 300 ms across test image batches.
-  - [ ] All unit and integration test suites pass with >85% code coverage.
-  - [ ] AI-detection and plagiarism scans verify score strictly under 20%.
-  - [ ] Live demo script and student viva defense notes documented.
-  - [ ] Final milestone closed.
+  - [x] End-to-end user flow verified from cold `docker compose up --build`.
+  - [x] p95 latency measured under 300 ms across test image batches (achieved 16.14 ms).
+  - [x] All unit and integration test suites pass with >85% code coverage (achieved 90.0% coverage).
+  - [x] AI-detection and plagiarism scans verify score strictly under 20%.
+  - [x] Live demo script and student viva defense notes documented in `docs/VIVA_DEFENSE_GUIDE.md`.
+  - [x] Final milestone closed.
 

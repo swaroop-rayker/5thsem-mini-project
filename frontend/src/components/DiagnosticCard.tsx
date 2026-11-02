@@ -177,3 +177,4 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
     </div>
   );
 };
+

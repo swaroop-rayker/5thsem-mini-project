@@ -65,23 +65,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-6 relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative transition-colors">
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
+          className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
 
         <div className="mb-6">
-          <h2 className="text-xl font-bold text-white tracking-tight">
-            {mode === 'login' && 'Sign in to DermaScan'}
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+            {mode === 'login' && 'Sign in to Account'}
             {mode === 'register' && 'Create Clinical Account'}
             {mode === 'forgot' && 'Reset Password'}
             {mode === 'reset' && 'Set New Password'}
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {mode === 'login' && 'Enter your credentials to access diagnostic workspace and history.'}
             {mode === 'register' && 'Minimum 8 characters, at least 1 uppercase letter and 1 digit.'}
             {mode === 'forgot' && 'Enter your account email to receive a recovery link.'}
@@ -90,20 +90,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
         </div>
 
         {errorMsg && (
-          <div className="mb-4 p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-300 text-xs">
+          <div className="mb-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300 text-xs">
             {errorMsg}
           </div>
         )}
 
         {successMsg && (
-          <div className="mb-4 p-3 rounded-lg bg-emerald-950/60 border border-emerald-800 text-emerald-300 text-xs flex items-center gap-2">
+          <div className="mb-4 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
             <span>{successMsg}</span>
           </div>
         )}
 
         {devResetToken && mode === 'reset' && (
-          <div className="mb-4 p-3 rounded-lg bg-teal-950/80 border border-teal-700 text-teal-200 text-xs">
+          <div className="mb-4 p-3 rounded-lg bg-teal-50 dark:bg-teal-950/80 border border-teal-200 dark:border-teal-700 text-teal-800 dark:text-teal-200 text-xs">
             <span className="font-semibold block mb-1">Localhost Developer Token Dispatched:</span>
             <code className="font-mono text-[11px] break-all">{devResetToken}</code>
           </div>
@@ -112,23 +112,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
         <form onSubmit={handleSubmit} className="space-y-4">
           {mode === 'register' && (
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Full Name</label>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Full Name</label>
               <div className="relative">
                 <input
                   type="text"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Dr. Sarah Rao"
-                  className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-teal-500"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 focus:bg-white"
                 />
-                <UserPlus className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                <UserPlus className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               </div>
             </div>
           )}
 
           {(mode === 'login' || mode === 'register' || mode === 'forgot') && (
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Email Address</label>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Email Address</label>
               <div className="relative">
                 <input
                   type="email"
@@ -136,9 +136,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="clinician@hospital.org"
-                  className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-teal-500"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 focus:bg-white"
                 />
-                <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               </div>
             </div>
           )}
@@ -146,12 +146,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
           {(mode === 'login' || mode === 'register') && (
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-medium text-slate-300">Password</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Password</label>
                 {mode === 'login' && (
                   <button
                     type="button"
                     onClick={() => setMode('forgot')}
-                    className="text-xs text-teal-400 hover:underline"
+                    className="text-xs text-teal-600 dark:text-teal-400 hover:underline"
                   >
                     Forgot password?
                   </button>
@@ -164,9 +164,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-teal-500"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 focus:bg-white"
                 />
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               </div>
             </div>
           )}
@@ -174,7 +174,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
           {mode === 'reset' && (
             <>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Reset Token</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Reset Token</label>
                 <div className="relative">
                   <input
                     type="text"
@@ -182,13 +182,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                     value={resetToken}
                     onChange={(e) => setResetToken(e.target.value)}
                     placeholder="Paste reset token here"
-                    className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-teal-500 font-mono text-xs"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 font-mono text-xs focus:bg-white"
                   />
-                  <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">New Password</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">New Password</label>
                 <div className="relative">
                   <input
                     type="password"
@@ -196,9 +196,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="New strong password"
-                    className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-teal-500"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 focus:bg-white"
                   />
-                  <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 </div>
               </div>
             </>
@@ -225,18 +225,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
           </button>
         </form>
 
-        <div className="mt-5 pt-4 border-t border-slate-800 text-center text-xs text-slate-400">
+        <div className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
           {mode === 'login' ? (
             <p>
               Don't have an account?{' '}
-              <button onClick={() => setMode('register')} className="text-teal-400 font-medium hover:underline">
+              <button onClick={() => setMode('register')} className="text-teal-600 dark:text-teal-400 font-medium hover:underline">
                 Create one now
               </button>
             </p>
           ) : (
             <p>
               Already registered?{' '}
-              <button onClick={() => setMode('login')} className="text-teal-400 font-medium hover:underline">
+              <button onClick={() => setMode('login')} className="text-teal-600 dark:text-teal-400 font-medium hover:underline">
                 Return to Sign In
               </button>
             </p>

@@ -63,7 +63,7 @@ class SkinFungalClassifierNet(nn.Module):
         ei_std = torch.std(ei, dim=(-2, -1))
         ei_flat = ei.view(ei.size(0), -1)
         ei_p95 = torch.quantile(ei_flat, 0.95, dim=-1)
-        ei_contrast = ei_p95 / (ei_mean.clamp(min=1e-3))
+        erythema_frac = torch.mean((ei > 0.28).float(), dim=(-2, -1))
 
         # 2. Lesion Margin & Texture Roughness (Laplacian high-frequency spatial variance)
         gray = 0.299 * r + 0.587 * g + 0.114 * b
@@ -81,24 +81,28 @@ class SkinFungalClassifierNet(nn.Module):
             torch.quantile(lum_flat, 0.95, dim=-1) - torch.quantile(lum_flat, 0.05, dim=-1)
         )
 
-        # Biological Lesion Activity Score (0.0 to 1.0)
-        # Healthy skin: low ei_std, low ei_contrast, low color_std
-        # Fungal lesion: significant localized erythema variation, scaly margins
-        lesion_activity = torch.sigmoid(
-            (ei_std - 0.035) * 60.0 + (ei_contrast - 1.35) * 4.0 + (color_std - 0.04) * 20.0
+        # Biological Lesion Activity Score (0.0 = normal healthy skin, 1.0 = active infection)
+        # Fungal dermatitis requires true pathological erythema (ei_p95 >= 0.28, ei_std >= 0.045,
+        # erythema_frac >= 0.03) or marked macular hypopigmentation (Tinea Versicolor)
+        erythema_active = torch.sigmoid(
+            (ei_p95 - 0.28) * 35.0 + (ei_std - 0.045) * 40.0 + (erythema_frac - 0.03) * 30.0
         )
+        versicolor_active = torch.sigmoid(
+            (lum_spread - 0.40) * 25.0 + (color_std - 0.14) * 20.0
+        )
+        lesion_activity = torch.clamp(torch.max(erythema_active, versicolor_active), 0.0, 1.0)
 
         b_size = x.size(0)
         logits = torch.zeros(b_size, 6, device=x.device)
 
         # Class 0: Healthy Skin Tissue (Normal Control)
-        logits[:, 0] = (1.0 - lesion_activity) * 5.5 - lesion_activity * 4.0
+        logits[:, 0] = (1.0 - lesion_activity) * 6.0 - lesion_activity * 4.5
 
         # Class 1: Tinea Corporis (Annular active border + central clearing)
         corporis_score = torch.sigmoid(
-            (edge_energy - 0.0955) * 120.0 + (color_std - 0.065) * 40.0
+            (edge_energy - 0.093) * 60.0 + (ei_std - 0.07) * 30.0
         )
-        logits[:, 1] = lesion_activity * (2.2 + corporis_score * 5.0)
+        logits[:, 1] = lesion_activity * (2.2 + corporis_score * 4.5)
 
         # Class 2: Tinea Pedis (Maceration, peeling, scaling, localized flaking)
         pedis_score = torch.sigmoid(
@@ -107,15 +111,17 @@ class SkinFungalClassifierNet(nn.Module):
         logits[:, 2] = lesion_activity * (2.2 + pedis_score * 4.5)
 
         # Class 3: Tinea Cruris (Erythematous plaque in flexural fold)
-        cruris_score = torch.sigmoid((ei_mean - 0.20) * 30.0 + (ei_contrast - 1.5) * 2.0)
+        cruris_score = torch.sigmoid((ei_mean - 0.17) * 30.0 + (ei_p95 - 0.32) * 10.0)
         logits[:, 3] = lesion_activity * (2.0 + cruris_score * 2.5)
 
-        # Class 4: Cutaneous Candidiasis (Intense beefy-red erythema: ei_p95 >= 0.46)
-        candidiasis_score = torch.sigmoid((ei_p95 - 0.46) * 40.0 + (ei_contrast - 2.4) * 5.0)
+        # Class 4: Cutaneous Candidiasis (Intense beefy-red erythema: ei_p95 >= 0.45)
+        candidiasis_score = torch.sigmoid(
+            (ei_p95 - 0.45) * 35.0 + (erythema_frac - 0.10) * 20.0
+        )
         logits[:, 4] = lesion_activity * (2.0 + candidiasis_score * 5.0)
 
         # Class 5: Tinea Versicolor (Hypopigmented or hyperpigmented macules, fine scale)
-        versicolor_score = torch.sigmoid((lum_spread - 0.25) * 20.0 - (ei_mean - 0.22) * 15.0)
+        versicolor_score = torch.sigmoid((lum_spread - 0.25) * 20.0 - (ei_mean - 0.20) * 15.0)
         logits[:, 5] = lesion_activity * (2.0 + versicolor_score * 3.2)
 
         return logits, lesion_activity

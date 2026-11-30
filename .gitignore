@@ -30,6 +30,7 @@ models/weights/*.pth
 models/weights/*.bin
 models/weights/*.onnx
 models/weights/hf_cache/
+backend/models/
 !models/weights/.gitkeep
 
 # SQLite

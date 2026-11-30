@@ -308,3 +308,23 @@ async def test_diagnose_endpoint_authenticated_records_history(async_client: Asy
     profile_res = await async_client.get("/api/v1/users/me", headers=headers)
     assert profile_res.status_code == 200
     assert profile_res.json()["data"]["total_diagnoses"] == 1
+
+
+@pytest.mark.asyncio
+async def test_inference_engine_macro_pores_healthy_skin() -> None:
+    """Verifies textured healthy skin with warm lighting is classified HEALTHY."""
+    engine = get_inference_engine()
+    yy, xx = np.mgrid[0:320, 0:480].astype(np.float32)
+    illum = 0.88 + 0.14 * np.cos((xx - 240.0) / 260.0) * np.cos((yy - 160.0) / 200.0)
+    rng = np.random.default_rng(19)
+    arr = np.full((320, 480, 3), [224.0, 178.0, 148.0], dtype=np.float32) * illum[..., None]
+    arr += rng.normal(0.0, 3.2, size=arr.shape)
+    buf = io.BytesIO()
+    Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGB").save(buf, format="JPEG")
+
+    tensor, pil_im, _ = process_image_full(buf.getvalue())
+    result = engine.predict(tensor, pil_image=pil_im)
+
+    assert result.verdict == "HEALTHY"
+    assert result.diagnosis_performed is True
+    assert result.cure_plan is None

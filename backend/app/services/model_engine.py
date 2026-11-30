@@ -71,6 +71,14 @@ _NON_SKIN_PROTOS = [
     "a photo of furniture, electronics, laptop, phone, clothing, shoes, book, or household object",
     "a blank wall, solid colored card, paper sheet, or abstract pattern",
 ]
+_HEALTHY_PATHOLOGY_PROTOS = [
+    "healthy normal unblemished human skin without rash, spots, or infection",
+    "close-up macro photograph of normal healthy human skin pores and fine lines",
+]
+_FUNGAL_PATHOLOGY_PROTOS = [
+    "red inflamed fungal skin infection ringworm tinea rash with scaly border",
+    "infected human skin patch with flaky white scales, red blotches, or candidiasis rash",
+]
 
 # LaurianeMD/vit-skin-disease class indices
 _VIT_IDX_CANDIDIASIS = 4
@@ -132,6 +140,7 @@ class GateAssessment:
     outcome: str  # "NON_SKIN" | "NEEDS_CLOSEUP" | "CLOSE_UP_DETAILED"
     skin_analysis: SkinAnalysisDTO
     use_biomarker_fallback: bool = False
+    clip_img_feat: torch.Tensor | None = None
 
 
 class SkinFungalClassifierNet(nn.Module):
@@ -281,6 +290,7 @@ class ModelInferenceEngine:
         self._clip_model: Any = None
         self._clip_processor: Any = None
         self._clip_text_features: torch.Tensor | None = None
+        self._clip_pathology_features: torch.Tensor | None = None
         self._vit_model: Any = None
         self._vit_processor: Any = None
         self._dino_model: Any = None
@@ -300,7 +310,7 @@ class ModelInferenceEngine:
             return torch.device("cuda:0")
         return torch.device("cpu")
 
-    def _initialize_fallback_model(self) -> nn.Module:
+    def _initialize_fallback_model(self) -> SkinFungalClassifierNet:
         """Initializes lightweight MobileNetV3 + Biomarker fallback network."""
         model = SkinFungalClassifierNet(num_classes=NUM_CLASSES)
         WEIGHTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -356,6 +366,7 @@ class ModelInferenceEngine:
             dino_m.to(self.device).eval()
 
             all_prompts = _SKIN_CLOSEUP_PROTOS + _SKIN_DISTANT_PROTOS + _NON_SKIN_PROTOS
+            path_prompts = _HEALTHY_PATHOLOGY_PROTOS + _FUNGAL_PATHOLOGY_PROTOS
             with torch.inference_mode():
                 text_inputs = clip_p(text=all_prompts, return_tensors="pt", padding=True).to(
                     self.device
@@ -364,9 +375,17 @@ class ModelInferenceEngine:
                 tf = _extract_feature_tensor(raw_tf)
                 tf = tf / tf.norm(dim=-1, keepdim=True)
 
+                path_inputs = clip_p(text=path_prompts, return_tensors="pt", padding=True).to(
+                    self.device
+                )
+                raw_pf = clip_m.get_text_features(**path_inputs)
+                pf = _extract_feature_tensor(raw_pf)
+                pf = pf / pf.norm(dim=-1, keepdim=True)
+
             self._clip_model = clip_m
             self._clip_processor = clip_p
             self._clip_text_features = tf
+            self._clip_pathology_features = pf
             self._vit_model = vit_m
             self._vit_processor = vit_p
             self._dino_model = dino_m
@@ -550,6 +569,7 @@ class ModelInferenceEngine:
         )
         return GateAssessment(
             outcome="CLOSE_UP_DETAILED",
+            clip_img_feat=iv,
             skin_analysis=SkinAnalysisDTO(
                 skin_detected=True,
                 detail_level="CLOSE_UP_DETAILED",
@@ -571,37 +591,57 @@ class ModelInferenceEngine:
             probs: torch.Tensor = torch.nn.functional.softmax(logits, dim=-1)[0]
         return probs
 
+    def _build_healthy_distribution(
+        self,
+        healthy_prob: float,
+        subtype_scores: list[float],
+    ) -> torch.Tensor:
+        """Constructs a calibrated 6-class probability vector anchored on healthy skin."""
+        rem = max(0.005, 1.0 - healthy_prob)
+        raw_sub = torch.tensor([max(0.0, s) + 0.015 for s in subtype_scores], dtype=torch.float32)
+        sub_probs = (raw_sub / raw_sub.sum()) * rem
+        return torch.cat([torch.tensor([healthy_prob], dtype=torch.float32), sub_probs])
+
     def _run_transformer_classification(
         self,
         pil_rgb: Image.Image,
+        input_tensor: torch.Tensor,
+        clip_img_feat: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, bool, str | None]:
-        """Executes Stage 2 (ViT-22 healthy/lesion) and Stage 3 (DINOv2-91 fungal subtyping)."""
+        """Executes 4-signal consensus: ViT-22, DINOv2-91, TinyCLIP, and optical biomarkers."""
+        tensor_device = input_tensor.to(self.device)
         with torch.inference_mode():
             vit_inputs = self._vit_processor(images=pil_rgb, return_tensors="pt").to(self.device)
             vit_probs = torch.nn.functional.softmax(self._vit_model(**vit_inputs).logits, dim=-1)[0]
+            bio_logits, lesion_act_t = self.fallback_model._extract_biomarkers(tensor_device)
+            bio_probs = torch.nn.functional.softmax(bio_logits, dim=-1)[0]
+            lesion_act = float(lesion_act_t[0].item())
+
+        clip_margin = 0.0
+        if clip_img_feat is not None and self._clip_pathology_features is not None:
+            n_h = len(_HEALTHY_PATHOLOGY_PROTOS)
+            with torch.inference_mode():
+                path_sims = (clip_img_feat @ self._clip_pathology_features.T)[0]
+            clip_h = float(path_sims[:n_h].max().item())
+            clip_f = float(path_sims[n_h:].max().item())
+            clip_margin = clip_h - clip_f
 
         v_norm = float(vit_probs[_VIT_IDX_NORMAL].item())
         v_tinea = float(vit_probs[_VIT_IDX_TINEA].item())
         v_candida = float(vit_probs[_VIT_IDX_CANDIDIASIS].item())
         v_fungal = v_tinea + v_candida
 
-        # Stage 2 Healthy Skin confirmation
-        if v_norm >= 0.55 and v_fungal < 0.20:
+        # Stage 2 Healthy Skin confirmation when ViT & optical biomarkers agree
+        if v_norm >= 0.55 and v_fungal < 0.20 and lesion_act < 0.50:
             healthy_prob = max(0.85, min(0.995, v_norm))
-            rem = 1.0 - healthy_prob
-            sub_weights = torch.tensor(
-                [
-                    0.22 + v_tinea,
-                    0.20 + v_tinea * 0.5,
-                    0.18,
-                    0.20 + v_candida,
-                    0.20,
-                ],
-                dtype=torch.float32,
-            )
-            sub_probs = (sub_weights / sub_weights.sum()) * rem
-            probs = torch.cat([torch.tensor([healthy_prob], dtype=torch.float32), sub_probs])
-            return probs, True, None
+            priors = [
+                0.22 + v_tinea,
+                0.20 + v_tinea * 0.5,
+                0.18,
+                0.20 + v_candida,
+                0.20,
+            ]
+            return self._build_healthy_distribution(healthy_prob, priors), True, None
 
         # Stage 3 Fine-Grained Fungal Subtyping via DINOv2-DermNet-91
         with torch.inference_mode():
@@ -622,10 +662,36 @@ class ModelInferenceEngine:
         # Fuse Stage 2 Candidiasis evidence with Stage 3 DINOv2 Candidiasis signal
         subtype_scores[3] += 0.65 * v_candida
         dino_fungal_mass = sum(subtype_scores)
+        has_strong_fungal_signal = v_fungal >= 0.20 or dino_fungal_mass >= 0.22
 
-        # Check for non-fungal unhealthy skin lesion (e.g., Acne/Rosacea/Psoriasis)
+        # Macro healthy skin guard: when neither transformer finds fungal pathology and
+        # optical erythema/dyspigmentation is inactive, treat macro pore relief as healthy.
+        if not has_strong_fungal_signal and (
+            lesion_act < 0.40 or (lesion_act < 0.55 and clip_margin >= 0.0)
+        ):
+            healthy_prob = min(
+                0.992,
+                max(
+                    0.82,
+                    0.85
+                    + 0.08 * (1.0 - lesion_act)
+                    + 0.05 * v_norm
+                    - 0.15 * max(v_fungal, dino_fungal_mass),
+                ),
+            )
+            return self._build_healthy_distribution(healthy_prob, subtype_scores), True, None
+
+        # Optical biomarker confirmation if strong localized lesion/erythema was detected
+        if not has_strong_fungal_signal and lesion_act >= 0.55 and clip_margin < 0.01:
+            for idx_sub in range(5):
+                subtype_scores[idx_sub] = subtype_scores[idx_sub] * 0.4 + float(
+                    bio_probs[idx_sub + 1].item()
+                )
+            dino_fungal_mass = sum(subtype_scores)
+            has_strong_fungal_signal = True
+
+        # Non-fungal abnormal skin lesion fallback note
         non_fungal_note: str | None = None
-        has_strong_fungal_signal = v_fungal >= 0.25 or dino_fungal_mass >= 0.25
         if not has_strong_fungal_signal:
             vit_top_idx = int(torch.argmax(vit_probs).item())
             vit_top_label = str(self._vit_model.config.id2label[vit_top_idx])
@@ -694,7 +760,11 @@ class ModelInferenceEngine:
                 probabilities = self._run_biomarker_classification(input_tensor)
             else:
                 probabilities, has_strong_fungal, non_fungal_note = (
-                    self._run_transformer_classification(rgb_image)
+                    self._run_transformer_classification(
+                        rgb_image,
+                        input_tensor=input_tensor,
+                        clip_img_feat=gate.clip_img_feat,
+                    )
                 )
 
             elapsed_ms = (time.perf_counter() - start_time) * 1000.0

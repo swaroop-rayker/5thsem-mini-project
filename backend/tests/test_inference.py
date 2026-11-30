@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import torch
 from httpx import AsyncClient
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from app.schemas.diagnosis import CLASS_LABELS
 from app.services.cure_plans import get_cure_plan
@@ -94,12 +94,39 @@ async def test_inference_engine_non_skin_rejected() -> None:
 
 
 @pytest.mark.asyncio
-async def test_inference_engine_textured_healthy_transformer_path() -> None:
-    """Verifies textured healthy skin traverses TinyCLIP + ViT transformer pipeline."""
+async def test_inference_engine_diagram_with_pink_tones_rejected() -> None:
+    """Verifies diagrams or text pages containing pink shapes are rejected as NON_SKIN."""
     engine = get_inference_engine()
+    img = Image.new("RGB", (400, 480), color=(250, 250, 250))
+    draw = ImageDraw.Draw(img)
+    # Pinkish biological diagram shapes + arrows + labels
+    draw.ellipse([40, 60, 120, 120], fill=(215, 155, 160), outline=(90, 40, 45))
+    draw.ellipse([220, 140, 300, 200], fill=(220, 165, 165), outline=(90, 40, 45))
+    draw.line([120, 90, 220, 170], fill=(20, 20, 20), width=3)
+    for y in range(40, 440, 40):
+        draw.text((30, y), "Diagram Label: Cell Structure & Pathway", fill=(20, 20, 20))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+
+    tensor, pil_im, _ = process_image_full(buf.getvalue())
+    result = engine.predict(tensor, pil_image=pil_im)
+
+    assert result.verdict == "NON_SKIN"
+    assert result.diagnosis_performed is False
+    assert result.skin_analysis.skin_detected is False
+    assert result.cure_plan is None
+
+
+@pytest.mark.asyncio
+async def test_inference_engine_textured_healthy_transformer_path() -> None:
+    """Verifies shaded healthy skin traverses TinyCLIP + ViT transformer pipeline."""
+    engine = get_inference_engine()
+    yy, xx = np.mgrid[0:256, 0:256].astype(np.float32)
+    dist = np.sqrt(((xx - 128.0) / 128.0) ** 2 + ((yy - 128.0) / 128.0) ** 2)
+    shade = np.clip(1.0 - 0.25 * (dist**2), 0.7, 1.0)[..., None]
     rng = np.random.default_rng(7)
-    arr = np.full((256, 256, 3), [208, 154, 122], dtype=np.float32)
-    arr += rng.normal(0, 5.0, size=arr.shape)
+    arr = np.full((256, 256, 3), [212.0, 158.0, 126.0], dtype=np.float32) * shade
+    arr += rng.normal(0.0, 2.5, size=arr.shape)
     buf = io.BytesIO()
     Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGB").save(buf, format="JPEG")
 

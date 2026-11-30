@@ -57,11 +57,19 @@ _SKIN_DISTANT_PROTOS = [
     "a full portrait or selfie of a person face and shoulders in a room",
 ]
 _NON_SKIN_PROTOS = [
-    "a photo of food, a meal, dish, fruit, bread, or dessert",
-    "a photo of a dog, cat, bird, insect, or animal",
-    "a photo of a plant, leaf, flower, tree, or outdoor scenery",
-    "a photo of a vehicle, building, furniture, electronic gadget, or inanimate object",
-    "a drawing, cartoon, screenshot, text page, or blank painted wall",
+    (
+        "a scientific diagram, biology chart, medical illustration, "
+        "or infographic with labels and arrows"
+    ),
+    "a screenshot of software, code, website, text document, PDF, receipt, or presentation slide",
+    "a drawing, cartoon, anime, comic, painting, logo, or digital illustration",
+    "a medical X-ray, MRI scan, CT scan, ultrasound, or microscope histology slide",
+    "a photo of food, a meal, dish, fruit, drink, or dessert",
+    "a photo of a dog, cat, bird, fish, insect, or animal",
+    "a photo of a plant, leaf, flower, tree, mountain, sky, or outdoor landscape",
+    "a photo of a vehicle, car, bike, building, street, or architecture",
+    "a photo of furniture, electronics, laptop, phone, clothing, shoes, book, or household object",
+    "a blank wall, solid colored card, paper sheet, or abstract pattern",
 ]
 
 # LaurianeMD/vit-skin-disease class indices
@@ -101,6 +109,7 @@ class SpatialMetrics:
     skin_coverage: float
     center_skin_coverage: float
     flat_pixel_fraction: float
+    white_fraction: float
     edge_mean: float
     width: int
     height: int
@@ -235,12 +244,14 @@ def _compute_spatial_metrics(pil_rgb: Image.Image) -> SpatialMetrics:
     grad[:-1, :] += np.abs(np.diff(gray, axis=0))
 
     flat_pixel_fraction = float((grad < 0.008).mean())
+    white_fraction = float(((r > 235.0) & (g > 235.0) & (b > 235.0)).mean())
     edge_mean = float(grad.mean())
 
     return SpatialMetrics(
         skin_coverage=skin_coverage,
         center_skin_coverage=center_skin_coverage,
         flat_pixel_fraction=flat_pixel_fraction,
+        white_fraction=white_fraction,
         edge_mean=edge_mean,
         width=width,
         height=height,
@@ -479,13 +490,17 @@ class ModelInferenceEngine:
         s_non = float(sims[n_c + n_d :].max().item())
         gate_probs = (torch.tensor([s_close, s_dist, s_non]) * 28.0).softmax(dim=-1).tolist()
         p_close, p_dist, p_non = float(gate_probs[0]), float(gate_probs[1]), float(gate_probs[2])
+        max_skin_sim = max(s_close, s_dist)
 
-        # Reject unrelated non-skin objects/animals/food/scenery without running diagnosis
-        if (
-            p_non >= 0.45
-            or s_non > max(s_close, s_dist) + 0.01
-            or (spatial.skin_coverage < 0.05 and s_close < 0.22)
-        ):
+        # Reject unrelated non-skin objects, diagrams, screenshots, animals, food, or scenes
+        is_non_skin = (
+            p_non >= 0.46
+            or s_non > max_skin_sim + 0.012
+            or max_skin_sim < 0.17
+            or (spatial.skin_coverage < 0.08 and spatial.center_skin_coverage < 0.08)
+            or (spatial.white_fraction >= 0.45 and spatial.skin_coverage < 0.22 and s_close < 0.25)
+        )
+        if is_non_skin:
             return GateAssessment(
                 outcome="NON_SKIN",
                 skin_analysis=SkinAnalysisDTO(
@@ -497,8 +512,8 @@ class ModelInferenceEngine:
                     skin_coverage_percentage=coverage_pct,
                     assessment_message=(
                         "This image does not appear to contain human skin (unrelated object, "
-                        "animal, or scene detected). Diagnosis halted—please upload a picture "
-                        "of your skin."
+                        "diagram, animal, or scene detected). Diagnosis halted—please upload "
+                        "a picture of your skin."
                     ),
                 ),
             )

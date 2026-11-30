@@ -20,7 +20,7 @@ This redesign replaces generic dark-slate SaaS card stacks with a **Precision De
 
 ---
 
-## 2. Color System & Three-Theme Token Matrix
+## 2. Color System & Two-Theme Token Matrix
 
 ### 2.1 Theme 1 — `Clinical Daylight` (Default)
 Designed for bright outpatient clinics and VTU lab demonstration projectors; avoids harsh `#FFFFFF` page glare by pairing warm medical-chart paper with crisp white dossier sheets.
@@ -52,10 +52,7 @@ Designed for low-light clinical reading rooms; uses neutral matte obsidian rathe
 | `--accent-primary` | `#149E8A` | Calibrated optical cyan-teal |
 | `--accent-hover` | `#1FB69F` | Hover/active state |
 
-### 2.3 Theme 3 — `Clinical High-Contrast` (WCAG AAA)
-Pure `#000000` background, `#FFFFFF` text, `2px` high-visibility borders (`#FACC15` / `#34D399`), zero transparency blurs, and bold semantic outlines for screen-legibility accessibility (`F5.AC3`).
-
-### 2.4 Semantic Diagnostic Status Tokens (All Themes)
+### 2.3 Semantic Diagnostic Status Tokens (All Themes)
 
 | Verdict / Gate State | Meaning | Daylight Surface / Ink | Dark Surface / Ink |
 | :--- | :--- | :--- | :--- |
@@ -138,9 +135,9 @@ Pure `#000000` background, `#FFFFFF` text, `2px` high-visibility borders (`#FACC
 * **Audit Log View / Drawer:** Clean tabular clinical ledger (`Timestamp`, `Classification`, `Verdict`, `Confidence %`) with refresh trigger.
 * **Workspace Settings:**
   * `Clinical Profile` summary grid (`Email`, `Name`, `Completed Screenings`).
-  * `Appearance` visual swatch cards showing live mini-wireframe previews for **Clinical Daylight**, **Dermatoscope Dark**, and **High Contrast**.
+  * `Appearance` visual swatch cards showing live mini-wireframe previews for **Clinical Daylight** and **Dermatoscope Dark**.
   * `Security` password update form (`Argon2id` indicator).
-* **Authentication Modal:** Crisp framed modal with segmented mode tabs (`Sign In` | `Create Account` | `Recover Password`), accessible contrast across all 3 themes, and inline `dev_reset_token` banner for localhost validation.
+* **Authentication Modal:** Crisp framed modal with segmented mode tabs (`Sign In` | `Create Account` | `Recover Password`), accessible contrast across both themes, and inline `dev_reset_token` banner for localhost validation.
 
 ---
 

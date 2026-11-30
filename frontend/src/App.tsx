@@ -18,7 +18,7 @@ import {
 } from './services/api';
 import { DiagnosticResultDTO, HealthStatusDTO, UserDTO } from './types';
 
-type ThemeOption = 'light' | 'dark' | 'high-contrast';
+type ThemeOption = 'light' | 'dark';
 
 const THEME_SWATCHES: Array<{
   id: ThemeOption;
@@ -47,15 +47,6 @@ const THEME_SWATCHES: Array<{
     borderHex: '#242B33',
     accentHex: '#149E8A',
   },
-  {
-    id: 'high-contrast',
-    label: 'High Contrast',
-    subtitle: 'WCAG AAA legibility',
-    canvasBg: '#000000',
-    surfaceBg: '#000000',
-    borderHex: '#FFFFFF',
-    accentHex: '#FACC15',
-  },
 ];
 
 export const App: React.FC = () => {
@@ -80,24 +71,25 @@ export const App: React.FC = () => {
   const [pwChangeError, setPwChangeError] = useState<string | null>(null);
 
   const applyThemeClass = (targetTheme: string) => {
-    document.documentElement.classList.remove('dark', 'light', 'high-contrast');
+    document.documentElement.classList.remove('dark', 'light');
     if (targetTheme === 'dark') {
       document.documentElement.classList.add('dark');
-    } else if (targetTheme === 'high-contrast') {
-      document.documentElement.classList.add('dark', 'high-contrast');
     } else {
       document.documentElement.classList.add('light');
     }
   };
 
   useEffect(() => {
-    const savedLocalTheme = localStorage.getItem('skin_theme') as ThemeOption | null;
-    if (savedLocalTheme === 'light' || savedLocalTheme === 'dark' || savedLocalTheme === 'high-contrast') {
+    const savedLocalTheme = localStorage.getItem('skin_theme');
+    if (savedLocalTheme === 'light' || savedLocalTheme === 'dark') {
       setTheme(savedLocalTheme);
       applyThemeClass(savedLocalTheme);
     } else {
       setTheme('light');
       applyThemeClass('light');
+      if (savedLocalTheme) {
+        localStorage.setItem('skin_theme', 'light');
+      }
     }
 
     fetchHealthStatus()
@@ -113,7 +105,7 @@ export const App: React.FC = () => {
           setCurrentUser(user);
           fetchMyPreferences()
             .then((pref) => {
-              if (pref.theme === 'dark' || pref.theme === 'light' || pref.theme === 'high-contrast') {
+              if (pref.theme === 'dark' || pref.theme === 'light') {
                 setTheme(pref.theme);
                 applyThemeClass(pref.theme);
                 localStorage.setItem('skin_theme', pref.theme);
@@ -431,7 +423,7 @@ export const App: React.FC = () => {
                 </span>
               </div>
 
-              <div className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {THEME_SWATCHES.map((swatch) => {
                   const isActive = theme === swatch.id;
                   return (

@@ -69,39 +69,6 @@ html.dark {
   --status-closeup-ink: #7DD3FC;
 }
 
-html.high-contrast {
-  color-scheme: dark;
-  --bg-canvas: #000000;
-  --bg-surface: #000000;
-  --bg-subtle: #121212;
-  --bg-chamber: #000000;
-  --border-hairline: #FFFFFF;
-  --text-primary: #FFFFFF;
-  --text-secondary: #E5E7EB;
-  --text-muted: #D1D5DB;
-  --accent-primary: #FACC15;
-  --accent-hover: #FDE047;
-  --accent-tint: #1F1B00;
-  --accent-ink: #FACC15;
-  --border-weight: 2px;
-
-  --status-healthy-bg: #001F0F;
-  --status-healthy-border: #34D399;
-  --status-healthy-ink: #6EE7B7;
-
-  --status-infected-bg: #240000;
-  --status-infected-border: #FB7185;
-  --status-infected-ink: #FDA4AF;
-
-  --status-nonskin-bg: #241900;
-  --status-nonskin-border: #FACC15;
-  --status-nonskin-ink: #FDE047;
-
-  --status-closeup-bg: #00172E;
-  --status-closeup-border: #60A5FA;
-  --status-closeup-ink: #93C5FD;
-}
-
 html,
 body,
 #root {
@@ -118,8 +85,4 @@ body,
 
 .instrument-border {
   border: var(--border-weight) solid var(--border-hairline);
-}
-
-html.high-contrast .bg-accent-primary {
-  color: #000000;
 }

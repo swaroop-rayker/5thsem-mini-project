@@ -1,25 +1,41 @@
 import React, { useEffect, useState } from 'react';
-import { History, ShieldCheck, AlertTriangle, RefreshCw, Calendar } from 'lucide-react';
+import { Lock, RefreshCw } from 'lucide-react';
 import { fetchDiagnosisHistory } from '../services/api';
 import { DiagnosisHistoryItemDTO } from '../types';
 
 interface HistoryDrawerProps {
+  isAuthenticated: boolean;
   onRefreshTrigger?: number;
+  onOpenAuth?: () => void;
+  onTotalChange?: (total: number) => void;
 }
 
-export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({ onRefreshTrigger }) => {
+export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
+  isAuthenticated,
+  onRefreshTrigger,
+  onOpenAuth,
+  onTotalChange,
+}) => {
   const [items, setItems] = useState<DiagnosisHistoryItemDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(0);
 
   const loadHistory = async () => {
+    if (!isAuthenticated) {
+      setItems([]);
+      setTotal(0);
+      onTotalChange?.(0);
+      return;
+    }
+
     setLoading(true);
     try {
-      const data = await fetchDiagnosisHistory(10, 0);
+      const data = await fetchDiagnosisHistory(25, 0);
       setItems(data.items);
       setTotal(data.total_records);
+      onTotalChange?.(data.total_records);
     } catch {
-      // Non-blocking for unauthenticated or empty history
+      // Non-blocking fallback
     } finally {
       setLoading(false);
     }
@@ -27,16 +43,12 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({ onRefreshTrigger }
 
   useEffect(() => {
     loadHistory();
-  }, [onRefreshTrigger]);
-
-  if (items.length === 0 && !loading) {
-    return null;
-  }
+  }, [isAuthenticated, onRefreshTrigger]);
 
   const formatDate = (isoString: string) => {
     try {
       const d = new Date(isoString);
-      return d.toLocaleDateString(undefined, {
+      return d.toLocaleString(undefined, {
         month: 'short',
         day: 'numeric',
         hour: '2-digit',
@@ -47,68 +59,141 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({ onRefreshTrigger }
     }
   };
 
+  const getBadgeStyle = (verdict: DiagnosisHistoryItemDTO['verdict']) => {
+    if (verdict === 'HEALTHY') {
+      return {
+        bg: 'var(--status-healthy-bg)',
+        border: 'var(--status-healthy-border)',
+        ink: 'var(--status-healthy-ink)',
+      };
+    }
+    if (verdict === 'NON_SKIN') {
+      return {
+        bg: 'var(--status-nonskin-bg)',
+        border: 'var(--status-nonskin-border)',
+        ink: 'var(--status-nonskin-ink)',
+      };
+    }
+    if (verdict === 'NEEDS_CLOSEUP') {
+      return {
+        bg: 'var(--status-closeup-bg)',
+        border: 'var(--status-closeup-border)',
+        ink: 'var(--status-closeup-ink)',
+      };
+    }
+    return {
+      bg: 'var(--status-infected-bg)',
+      border: 'var(--status-infected-border)',
+      ink: 'var(--status-infected-ink)',
+    };
+  };
+
   return (
-    <div className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xl space-y-4 transition-colors">
-      <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-        <div className="flex items-center space-x-2">
-          <History className="w-5 h-5 text-teal-600 dark:text-teal-400" />
-          <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">Recent Diagnostic Audit History</h3>
+    <section
+      aria-label="Diagnostic Audit Log"
+      className="w-full bg-surface border border-hairline rounded-md overflow-hidden transition-colors"
+    >
+      <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-3">
+        <div>
+          <span className="block text-[10px] font-mono uppercase tracking-[0.08em] text-ink-muted">
+            Clinical Ledger // Persistent Store
+          </span>
+          <h2 className="text-base font-bold text-ink-primary tracking-tight">
+            Diagnostic Audit Log
+          </h2>
         </div>
-        <div className="flex items-center space-x-3">
-          <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">Total Recorded: {total}</span>
-          <button
-            onClick={loadHistory}
-            disabled={loading}
-            className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            title="Refresh history"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
+
+        {isAuthenticated && (
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-mono text-ink-secondary tabular-nums">
+              Total Recorded: <strong className="text-ink-primary">{total}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={loadHistory}
+              disabled={loading}
+              className="px-2.5 py-1 rounded border border-hairline bg-subtle hover:bg-canvas text-ink-primary text-xs font-medium flex items-center gap-1.5 transition-colors"
+              title="Refresh audit log"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-        {items.map((item) => {
-          const isHealthy = item.verdict === 'HEALTHY';
-          return (
-            <div key={item.id} className="py-3 flex items-center justify-between gap-4">
-              <div className="flex items-center space-x-3">
-                <div
-                  className={`p-1.5 rounded-lg border ${
-                    isHealthy
-                      ? 'bg-emerald-100 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                      : 'bg-amber-100 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20 text-amber-600 dark:text-amber-400'
-                  }`}
-                >
-                  {isHealthy ? <ShieldCheck className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-                </div>
+      {!isAuthenticated ? (
+        <div className="p-8 text-center space-y-3">
+          <div className="w-10 h-10 mx-auto rounded border border-hairline bg-subtle flex items-center justify-center text-ink-secondary">
+            <Lock className="w-4 h-4" />
+          </div>
+          <div className="space-y-1 max-w-md mx-auto">
+            <h3 className="text-sm font-bold text-ink-primary">Sign In Required for Persistent Audit Log</h3>
+            <p className="text-xs text-ink-secondary leading-relaxed">
+              Screenings in Guest Mode run locally without writing personal diagnostic history. Sign in to record and audit past skin screenings.
+            </p>
+          </div>
+          {onOpenAuth && (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="px-4 py-2 rounded bg-accent-primary hover:bg-accent-hover text-white text-xs font-semibold transition-colors"
+            >
+              Sign In / Create Account
+            </button>
+          )}
+        </div>
+      ) : items.length === 0 && !loading ? (
+        <div className="p-8 text-center text-xs text-ink-secondary">
+          No completed screenings recorded for this clinician account yet. Run a screening in the Screening Lab to populate this ledger.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs tabular-nums">
+            <thead>
+              <tr className="border-b border-hairline bg-subtle/60 text-[10px] font-mono uppercase tracking-[0.08em] text-ink-secondary">
+                <th className="py-2.5 px-4 font-semibold">Classification</th>
+                <th className="py-2.5 px-4 font-semibold">Verdict</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Confidence</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Timestamp</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-hairline">
+              {items.map((item) => {
+                const badge = getBadgeStyle(item.verdict);
+                const label =
+                  item.verdict === 'HEALTHY'
+                    ? 'Healthy Skin Tissue'
+                    : item.infection_subtype || 'Infected Skin';
 
-                <div>
-                  <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {isHealthy ? 'Healthy Skin Tissue' : item.infection_subtype || 'Infected Skin'}
-                  </h4>
-                  <div className="flex items-center space-x-2 text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                    <Calendar className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-                    <span>{formatDate(item.created_at)}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-right">
-                <span
-                  className={`inline-block px-2 py-0.5 rounded text-xs font-mono font-bold ${
-                    isHealthy
-                      ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
-                      : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
-                  }`}
-                >
-                  {(item.confidence_score * 100).toFixed(1)}%
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+                return (
+                  <tr key={item.id} className="hover:bg-subtle/40 transition-colors">
+                    <td className="py-3 px-4 font-semibold text-ink-primary">{label}</td>
+                    <td className="py-3 px-4">
+                      <span
+                        className="inline-block px-2 py-0.5 rounded border text-[10px] font-mono font-bold uppercase tracking-wider"
+                        style={{
+                          backgroundColor: badge.bg,
+                          borderColor: badge.border,
+                          color: badge.ink,
+                        }}
+                      >
+                        {item.verdict}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-semibold text-ink-primary">
+                      {(item.confidence_score * 100).toFixed(1)}%
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono text-ink-secondary">
+                      {formatDate(item.created_at)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 };

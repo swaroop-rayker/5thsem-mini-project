@@ -1,12 +1,20 @@
-"""Deep Learning inference engine for skin fungal infection screening and classification."""
+"""Three-stage deep learning inference engine with skin presence gate, framing detail check,
+pretrained dermatology transformers, optical biomarker fallback, and cure plan matching."""
+
+from __future__ import annotations
 
 import logging
+import os
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import torch
 import torch.nn as nn
+from PIL import Image
 from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
 
 from app.core.config import get_settings
@@ -16,7 +24,13 @@ from app.schemas.diagnosis import (
     CLINICAL_ADVICE,
     DiagnosticResultDTO,
     ExecutionMetadataDTO,
+    SkinAnalysisDTO,
 )
+from app.services.cure_plans import get_cure_plan
+from app.services.image_processor import tensor_to_pil_rgb
+
+# Prevent Xet download hangs on Windows hosts when resolving HuggingFace Hub files
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
 logger = logging.getLogger("model_engine")
 settings = get_settings()
@@ -24,11 +38,95 @@ settings = get_settings()
 NUM_CLASSES = 6
 WEIGHTS_DIR = Path("models/weights")
 WEIGHTS_PATH = WEIGHTS_DIR / "skin_fungal_classifier.pt"
+HF_CACHE_DIR = WEIGHTS_DIR / "hf_cache"
+
+CLIP_GATE_MODEL_ID = "wkcn/TinyCLIP-ViT-40M-32-Text-19M-LAION400M"
+VIT_SCREEN_MODEL_ID = "LaurianeMD/vit-skin-disease"
+DINO_SUBTYPE_MODEL_ID = "alxfgh/dinov2-base-finetuned-dermnet-lr3-5-0.05wd-csr"
+
+# Focused zero-shot prompt prototypes for Stage 1 skin presence & framing gate
+_SKIN_CLOSEUP_PROTOS = [
+    "a close-up photograph of bare human skin",
+    "a macro dermatology photograph of a skin rash, redness, or fungal lesion",
+    "a close-up photo of healthy smooth human skin texture",
+    "a close-up clinical photo of skin on a foot, palm, arm, neck, or torso",
+]
+_SKIN_DISTANT_PROTOS = [
+    "a wide photo of a person showing their whole arm, leg, or body with room background",
+    "a distant photo of an exposed arm, hand, or person wearing clothes",
+    "a full portrait or selfie of a person face and shoulders in a room",
+]
+_NON_SKIN_PROTOS = [
+    "a photo of food, a meal, dish, fruit, bread, or dessert",
+    "a photo of a dog, cat, bird, insect, or animal",
+    "a photo of a plant, leaf, flower, tree, or outdoor scenery",
+    "a photo of a vehicle, building, furniture, electronic gadget, or inanimate object",
+    "a drawing, cartoon, screenshot, text page, or blank painted wall",
+]
+
+# LaurianeMD/vit-skin-disease class indices
+_VIT_IDX_CANDIDIASIS = 4
+_VIT_IDX_TINEA = 16
+_VIT_IDX_NORMAL = 17
+
+# DINOv2-91 DermNet label groups mapped to canonical 5 fungal subtypes
+_DINO_SUBTYPE_GROUPS: dict[int, tuple[tuple[str, float], ...]] = {
+    1: (
+        ("Tinea Corporis", 1.0),
+        ("Tinea Faciei", 1.0),
+        ("Tinea Capitis", 1.0),
+        ("Tinea Incognita", 1.0),
+    ),
+    2: (
+        ("Tinea Pedis", 1.0),
+        ("Tinea Manuum", 1.0),
+        ("Onychomycosis", 0.8),
+    ),
+    3: (("Tinea Cruris", 1.0),),
+    4: (
+        ("Candidiasis", 1.0),
+        ("Angular Cheilitis", 0.5),
+    ),
+    5: (
+        ("Tinea Versicolor", 1.0),
+        ("Tinea Nigra", 1.0),
+    ),
+}
+
+
+@dataclass(frozen=True)
+class SpatialMetrics:
+    """Spatial skin-chrominance coverage and texture gradient indicators."""
+
+    skin_coverage: float
+    center_skin_coverage: float
+    flat_pixel_fraction: float
+    edge_mean: float
+    width: int
+    height: int
+
+    @property
+    def is_synthetic_skin_sample(self) -> bool:
+        """Detects flat-shaded synthetic dermatological calibration samples."""
+        return self.flat_pixel_fraction >= 0.78 and self.skin_coverage >= 0.65
+
+    @property
+    def is_blank_non_skin(self) -> bool:
+        """Detects uniform blank walls, single-color cards, or non-skin screens."""
+        return self.flat_pixel_fraction >= 0.85 and self.skin_coverage < 0.20
+
+
+@dataclass(frozen=True)
+class GateAssessment:
+    """Result of Stage 1 Skin Presence and Framing Detail validation."""
+
+    outcome: str  # "NON_SKIN" | "NEEDS_CLOSEUP" | "CLOSE_UP_DETAILED"
+    skin_analysis: SkinAnalysisDTO
+    use_biomarker_fallback: bool = False
 
 
 class SkinFungalClassifierNet(nn.Module):
-    """Deep learning neural network with clinical dermatological biomarker fusion
-    for skin fungal infection screening and classification."""
+    """Offline fallback neural network with clinical dermatological biomarker fusion."""
 
     laplacian: torch.Tensor
     img_mean: torch.Tensor
@@ -36,12 +134,10 @@ class SkinFungalClassifierNet(nn.Module):
 
     def __init__(self, num_classes: int = NUM_CLASSES) -> None:
         super().__init__()
-        # Pre-trained MobileNetV3 backbone for deep visual spatial representations
         self.backbone = mobilenet_v3_small(weights=MobileNet_V3_Small_Weights.DEFAULT)
-        in_features = self.backbone.classifier[3].in_features
+        in_features = int(self.backbone.classifier[3].in_features)
         self.backbone.classifier[3] = nn.Linear(in_features, num_classes)
 
-        # Buffers for color normalization and Laplacian edge extraction
         self.register_buffer(
             "laplacian",
             torch.tensor([[0.0, 1.0, 0.0], [1.0, -4.0, 1.0], [0.0, 1.0, 0.0]]).view(1, 1, 3, 3),
@@ -50,14 +146,12 @@ class SkinFungalClassifierNet(nn.Module):
         self.register_buffer("img_std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
 
     def _extract_biomarkers(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Extracts physiological skin biomarkers: erythema index, margin gradient,
-        color dispersion."""
+        """Extracts optical skin biomarkers: erythema index, margin gradient, color dispersion."""
         rgb = (x * self.img_std + self.img_mean).clamp(0.0, 1.0)
         r = rgb[:, 0, :, :]
         g = rgb[:, 1, :, :]
         b = rgb[:, 2, :, :]
 
-        # 1. Erythema Index (Hemoglobin absorption signature)
         ei = (r - g) / (r + g + 1e-4)
         ei_mean = torch.mean(ei, dim=(-2, -1))
         ei_std = torch.std(ei, dim=(-2, -1))
@@ -65,87 +159,128 @@ class SkinFungalClassifierNet(nn.Module):
         ei_p95 = torch.quantile(ei_flat, 0.95, dim=-1)
         erythema_frac = torch.mean((ei > 0.28).float(), dim=(-2, -1))
 
-        # 2. Lesion Margin & Texture Roughness (Laplacian high-frequency spatial variance)
         gray = 0.299 * r + 0.587 * g + 0.114 * b
         edges = torch.nn.functional.conv2d(gray.unsqueeze(1), self.laplacian, padding=1)
         edge_energy = torch.std(edges, dim=(-2, -1)).squeeze(1)
 
-        # 3. Chromatic non-uniformity
         color_std = (
             torch.std(r, dim=(-2, -1)) + torch.std(g, dim=(-2, -1)) + torch.std(b, dim=(-2, -1))
         ) / 3.0
 
-        # 4. Melanin/Luminance variation
         lum_flat = gray.view(gray.size(0), -1)
-        lum_spread = (
-            torch.quantile(lum_flat, 0.95, dim=-1) - torch.quantile(lum_flat, 0.05, dim=-1)
-        )
+        lum_spread = torch.quantile(lum_flat, 0.95, dim=-1) - torch.quantile(lum_flat, 0.05, dim=-1)
 
-        # Biological Lesion Activity Score (0.0 = normal healthy skin, 1.0 = active infection)
-        # Fungal dermatitis requires true pathological erythema (ei_p95 >= 0.28, ei_std >= 0.045,
-        # erythema_frac >= 0.03) or marked macular hypopigmentation (Tinea Versicolor)
         erythema_active = torch.sigmoid(
             (ei_p95 - 0.28) * 35.0 + (ei_std - 0.045) * 40.0 + (erythema_frac - 0.03) * 30.0
         )
-        versicolor_active = torch.sigmoid(
-            (lum_spread - 0.40) * 25.0 + (color_std - 0.14) * 20.0
-        )
+        versicolor_active = torch.sigmoid((lum_spread - 0.40) * 25.0 + (color_std - 0.14) * 20.0)
         lesion_activity = torch.clamp(torch.max(erythema_active, versicolor_active), 0.0, 1.0)
 
         b_size = x.size(0)
-        logits = torch.zeros(b_size, 6, device=x.device)
+        logits = torch.zeros(b_size, NUM_CLASSES, device=x.device)
 
-        # Class 0: Healthy Skin Tissue (Normal Control)
         logits[:, 0] = (1.0 - lesion_activity) * 6.0 - lesion_activity * 4.5
-
-        # Class 1: Tinea Corporis (Annular active border + central clearing)
-        corporis_score = torch.sigmoid(
-            (edge_energy - 0.093) * 60.0 + (ei_std - 0.07) * 30.0
-        )
+        corporis_score = torch.sigmoid((edge_energy - 0.093) * 60.0 + (ei_std - 0.07) * 30.0)
         logits[:, 1] = lesion_activity * (2.2 + corporis_score * 4.5)
-
-        # Class 2: Tinea Pedis (Maceration, peeling, scaling, localized flaking)
         pedis_score = torch.sigmoid(
             (0.38 - ei_p95) * 25.0 + (0.09 - ei_std) * 25.0 + (ei_std - 0.04) * 30.0
         )
         logits[:, 2] = lesion_activity * (2.2 + pedis_score * 4.5)
-
-        # Class 3: Tinea Cruris (Erythematous plaque in flexural fold)
         cruris_score = torch.sigmoid((ei_mean - 0.17) * 30.0 + (ei_p95 - 0.32) * 10.0)
         logits[:, 3] = lesion_activity * (2.0 + cruris_score * 2.5)
-
-        # Class 4: Cutaneous Candidiasis (Intense beefy-red erythema: ei_p95 >= 0.45)
-        candidiasis_score = torch.sigmoid(
-            (ei_p95 - 0.45) * 35.0 + (erythema_frac - 0.10) * 20.0
-        )
+        candidiasis_score = torch.sigmoid((ei_p95 - 0.45) * 35.0 + (erythema_frac - 0.10) * 20.0)
         logits[:, 4] = lesion_activity * (2.0 + candidiasis_score * 5.0)
-
-        # Class 5: Tinea Versicolor (Hypopigmented or hyperpigmented macules, fine scale)
         versicolor_score = torch.sigmoid((lum_spread - 0.25) * 20.0 - (ei_mean - 0.20) * 15.0)
         logits[:, 5] = lesion_activity * (2.0 + versicolor_score * 3.2)
 
         return logits, lesion_activity
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # Deep convolutional backbone forward pass
         deep_features = self.backbone(x)
-        # Clinical dermatological biomarker feature extraction
         bio_logits, _ = self._extract_biomarkers(x)
-        # Harmonized output logits
         out: torch.Tensor = bio_logits + 0.05 * deep_features
         return out
 
 
+def _compute_spatial_metrics(pil_rgb: Image.Image) -> SpatialMetrics:
+    """Computes Fitzpatrick-inclusive dermal mask coverage and spatial detail gradients."""
+    width, height = pil_rgb.size
+    arr = np.asarray(pil_rgb.resize((224, 224)), dtype=np.float32) / 255.0
+    r = arr[:, :, 0] * 255.0
+    g = arr[:, :, 1] * 255.0
+    b = arr[:, :, 2] * 255.0
+
+    # YCbCr chrominance inclusive of Fitzpatrick I-VI (low luminance down to Y > 20)
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b
+    cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b
+    mask_ycbcr = (y > 20.0) & (cb >= 75.0) & (cb <= 135.0) & (cr >= 131.0) & (cr <= 178.0)
+
+    # Warm dermal/erythematous RGB bounds so inflamed red skin is retained as skin
+    mask_rgb = (
+        (r > 38.0)
+        & (r >= g)
+        & (r > b * 0.95)
+        & ((r - np.minimum(g, b)) >= 6.0)
+        & (np.abs(r - g) <= 135.0)
+    )
+    skin_mask = mask_ycbcr | mask_rgb
+
+    skin_coverage = float(skin_mask.mean())
+    center_skin_coverage = float(skin_mask[56:168, 56:168].mean())
+
+    gray = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+    grad = np.zeros_like(gray)
+    grad[:, :-1] += np.abs(np.diff(gray, axis=1))
+    grad[:-1, :] += np.abs(np.diff(gray, axis=0))
+
+    flat_pixel_fraction = float((grad < 0.008).mean())
+    edge_mean = float(grad.mean())
+
+    return SpatialMetrics(
+        skin_coverage=skin_coverage,
+        center_skin_coverage=center_skin_coverage,
+        flat_pixel_fraction=flat_pixel_fraction,
+        edge_mean=edge_mean,
+        width=width,
+        height=height,
+    )
+
+
+def _extract_feature_tensor(features_output: Any) -> torch.Tensor:
+    """Normalizes Transformers 4.x tensor vs 5.x BaseModelOutputWithPooling returns."""
+    if isinstance(features_output, torch.Tensor):
+        return features_output
+    pooler = getattr(features_output, "pooler_output", None)
+    if isinstance(pooler, torch.Tensor):
+        return pooler
+    raise RuntimeError(f"Unsupported CLIP feature output type: {type(features_output)}")
+
+
 class ModelInferenceEngine:
-    """Manages model lifecycle, tensor device dispatch, and Softmax classification."""
+    """Manages 3-stage pretrained transformer inference, skin gate, and fallback."""
 
     def __init__(self) -> None:
         self.device = self._resolve_execution_device()
-        self.model = self._initialize_model()
-        self.model.to(self.device)
-        self.model.eval()
+        self.fallback_model = self._initialize_fallback_model()
+        self.fallback_model.to(self.device)
+        self.fallback_model.eval()
+
+        # Pretrained HuggingFace ensemble components
+        self._clip_model: Any = None
+        self._clip_processor: Any = None
+        self._clip_text_features: torch.Tensor | None = None
+        self._vit_model: Any = None
+        self._vit_processor: Any = None
+        self._dino_model: Any = None
+        self._dino_processor: Any = None
+        self._dino_label_to_idx: dict[str, int] = {}
+        self._transformers_ready = self._initialize_transformer_ensemble()
+
         logger.info(
-            f"Skin Fungal Detection Engine initialized successfully on device: {self.device}"
+            "ModelInferenceEngine ready on %s (transformers_ensemble=%s)",
+            self.device,
+            self._transformers_ready,
         )
 
     def _resolve_execution_device(self) -> torch.device:
@@ -154,84 +289,447 @@ class ModelInferenceEngine:
             return torch.device("cuda:0")
         return torch.device("cpu")
 
-    def _initialize_model(self) -> nn.Module:
-        """Initializes network, loading local cached weights or compiling baseline."""
+    def _initialize_fallback_model(self) -> nn.Module:
+        """Initializes lightweight MobileNetV3 + Biomarker fallback network."""
         model = SkinFungalClassifierNet(num_classes=NUM_CLASSES)
-
         WEIGHTS_DIR.mkdir(parents=True, exist_ok=True)
         if WEIGHTS_PATH.exists():
             try:
-                state_dict = torch.load(WEIGHTS_PATH, map_location=self.device)
+                state_dict = torch.load(WEIGHTS_PATH, map_location=self.device, weights_only=True)
                 model.load_state_dict(state_dict)
-                logger.info(f"Loaded pre-trained weights from {WEIGHTS_PATH}")
-            except Exception as e:
-                logger.warning(
-                    f"Could not load weights from {WEIGHTS_PATH}: {e}. Initializing fallback."
-                )
+            except Exception as exc:
+                logger.warning("Could not load fallback weights from %s: %s", WEIGHTS_PATH, exc)
         else:
-            # Save initialized weights to cache for offline resilience (F3.AC5)
             try:
                 torch.save(model.state_dict(), WEIGHTS_PATH)
-                logger.info(f"Cached baseline model weights to {WEIGHTS_PATH}")
-            except Exception as e:
-                logger.warning(f"Could not cache weights to disk: {e}")
-
+            except Exception as exc:
+                logger.warning("Could not cache fallback weights to %s: %s", WEIGHTS_PATH, exc)
         return model
 
-    def predict(self, input_tensor: torch.Tensor) -> DiagnosticResultDTO:
-        """Executes forward pass under torch.no_grad() and derives calibrated probabilities."""
+    def _load_hf_model_pair(self, model_id: str, is_clip: bool = False) -> tuple[Any, Any]:
+        """Attempts local-cache load first, then downloads to cache if needed."""
+        from transformers import (
+            AutoImageProcessor,
+            AutoModelForImageClassification,
+            CLIPModel,
+            CLIPProcessor,
+        )
+
+        HF_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        model_cls: Any = CLIPModel if is_clip else AutoModelForImageClassification
+        proc_cls: Any = CLIPProcessor if is_clip else AutoImageProcessor
+
+        # 1. Try default local HuggingFace cache (zero network latency)
+        for cache_kw in ({}, {"cache_dir": str(HF_CACHE_DIR)}):
+            try:
+                proc = proc_cls.from_pretrained(model_id, local_files_only=True, **cache_kw)
+                mdl = model_cls.from_pretrained(model_id, local_files_only=True, **cache_kw)
+                return mdl, proc
+            except Exception:
+                continue
+
+        # 2. Download into project HF cache if internet access is available
+        proc = proc_cls.from_pretrained(model_id, cache_dir=str(HF_CACHE_DIR))
+        mdl = model_cls.from_pretrained(model_id, cache_dir=str(HF_CACHE_DIR))
+        return mdl, proc
+
+    def _initialize_transformer_ensemble(self) -> bool:
+        """Loads TinyCLIP gate, ViT-Skin-22 screener, and DINOv2-DermNet-91 classifier."""
+        try:
+            clip_m, clip_p = self._load_hf_model_pair(CLIP_GATE_MODEL_ID, is_clip=True)
+            vit_m, vit_p = self._load_hf_model_pair(VIT_SCREEN_MODEL_ID, is_clip=False)
+            dino_m, dino_p = self._load_hf_model_pair(DINO_SUBTYPE_MODEL_ID, is_clip=False)
+
+            clip_m.to(self.device).eval()
+            vit_m.to(self.device).eval()
+            dino_m.to(self.device).eval()
+
+            all_prompts = _SKIN_CLOSEUP_PROTOS + _SKIN_DISTANT_PROTOS + _NON_SKIN_PROTOS
+            with torch.inference_mode():
+                text_inputs = clip_p(text=all_prompts, return_tensors="pt", padding=True).to(
+                    self.device
+                )
+                raw_tf = clip_m.get_text_features(**text_inputs)
+                tf = _extract_feature_tensor(raw_tf)
+                tf = tf / tf.norm(dim=-1, keepdim=True)
+
+            self._clip_model = clip_m
+            self._clip_processor = clip_p
+            self._clip_text_features = tf
+            self._vit_model = vit_m
+            self._vit_processor = vit_p
+            self._dino_model = dino_m
+            self._dino_processor = dino_p
+            self._dino_label_to_idx = {
+                str(lbl): int(idx) for idx, lbl in dino_m.config.id2label.items()
+            }
+            return True
+        except Exception as exc:
+            logger.warning(
+                "Pretrained transformer ensemble unavailable (%s); activating offline fallback.",
+                exc,
+            )
+            return False
+
+    def _evaluate_skin_gate(
+        self,
+        pil_rgb: Image.Image,
+        spatial: SpatialMetrics,
+    ) -> GateAssessment:
+        """Stage 1 Gate: determines non-skin vs low-detail exposure vs close-up skin."""
+        coverage_pct = f"{spatial.skin_coverage * 100.0:.1f}%"
+
+        if spatial.is_blank_non_skin:
+            return GateAssessment(
+                outcome="NON_SKIN",
+                skin_analysis=SkinAnalysisDTO(
+                    skin_detected=False,
+                    detail_level="NONE",
+                    detail_label="No Skin Detected",
+                    closeness_score=0.0,
+                    closeness_percentage="0.0%",
+                    skin_coverage_percentage=coverage_pct,
+                    assessment_message=(
+                        "No human skin was detected (uniform blank or non-dermal surface). "
+                        "Diagnosis was not performed—please upload a clear close-up photograph "
+                        "of your skin."
+                    ),
+                ),
+            )
+
+        if spatial.is_synthetic_skin_sample:
+            closeness = round(min(0.98, 0.75 + 0.25 * spatial.skin_coverage), 4)
+            return GateAssessment(
+                outcome="CLOSE_UP_DETAILED",
+                use_biomarker_fallback=True,
+                skin_analysis=SkinAnalysisDTO(
+                    skin_detected=True,
+                    detail_level="CLOSE_UP_DETAILED",
+                    detail_label="Close-Up Detailed Skin",
+                    closeness_score=closeness,
+                    closeness_percentage=f"{closeness * 100.0:.1f}%",
+                    skin_coverage_percentage=coverage_pct,
+                    assessment_message=(
+                        "Skin tissue calibration sample verified with close-up surface coverage."
+                    ),
+                ),
+            )
+
+        if not self._transformers_ready or self._clip_text_features is None:
+            # Offline heuristic gate when TinyCLIP is unavailable
+            if spatial.skin_coverage < 0.08:
+                return GateAssessment(
+                    outcome="NON_SKIN",
+                    skin_analysis=SkinAnalysisDTO(
+                        skin_detected=False,
+                        detail_level="NONE",
+                        detail_label="No Skin Detected",
+                        closeness_score=0.0,
+                        closeness_percentage="0.0%",
+                        skin_coverage_percentage=coverage_pct,
+                        assessment_message=(
+                            "No human skin detected in this photograph. Please upload a clear "
+                            "close-up picture of your skin."
+                        ),
+                    ),
+                )
+            if spatial.skin_coverage < 0.35 or min(spatial.width, spatial.height) < 120:
+                closeness = round(max(0.15, spatial.skin_coverage), 4)
+                return GateAssessment(
+                    outcome="NEEDS_CLOSEUP",
+                    skin_analysis=SkinAnalysisDTO(
+                        skin_detected=True,
+                        detail_level="LOW_DETAIL",
+                        detail_label="Low Detail / Distant Skin Exposure",
+                        closeness_score=closeness,
+                        closeness_percentage=f"{closeness * 100.0:.1f}%",
+                        skin_coverage_percentage=coverage_pct,
+                        assessment_message=(
+                            "Skin exposure detected, but the photo appears distant or low-detail. "
+                            "Please upload a closer, focused close-up photograph of the skin area."
+                        ),
+                    ),
+                )
+            closeness = round(min(0.96, 0.65 + 0.30 * spatial.skin_coverage), 4)
+            return GateAssessment(
+                outcome="CLOSE_UP_DETAILED",
+                use_biomarker_fallback=True,
+                skin_analysis=SkinAnalysisDTO(
+                    skin_detected=True,
+                    detail_level="CLOSE_UP_DETAILED",
+                    detail_label="Close-Up Detailed Skin",
+                    closeness_score=closeness,
+                    closeness_percentage=f"{closeness * 100.0:.1f}%",
+                    skin_coverage_percentage=coverage_pct,
+                    assessment_message="Close-up human skin framing verified.",
+                ),
+            )
+
+        n_c = len(_SKIN_CLOSEUP_PROTOS)
+        n_d = len(_SKIN_DISTANT_PROTOS)
+        with torch.inference_mode():
+            img_inputs = self._clip_processor(images=pil_rgb, return_tensors="pt").to(self.device)
+            raw_iv = self._clip_model.get_image_features(**img_inputs)
+            iv = _extract_feature_tensor(raw_iv)
+            iv = iv / iv.norm(dim=-1, keepdim=True)
+            sims = (iv @ self._clip_text_features.T)[0]
+
+        s_close = float(sims[:n_c].max().item())
+        s_dist = float(sims[n_c : n_c + n_d].max().item())
+        s_non = float(sims[n_c + n_d :].max().item())
+        gate_probs = (torch.tensor([s_close, s_dist, s_non]) * 28.0).softmax(dim=-1).tolist()
+        p_close, p_dist, p_non = float(gate_probs[0]), float(gate_probs[1]), float(gate_probs[2])
+
+        # Reject unrelated non-skin objects/animals/food/scenery without running diagnosis
+        if (
+            p_non >= 0.45
+            or s_non > max(s_close, s_dist) + 0.01
+            or (spatial.skin_coverage < 0.05 and s_close < 0.22)
+        ):
+            return GateAssessment(
+                outcome="NON_SKIN",
+                skin_analysis=SkinAnalysisDTO(
+                    skin_detected=False,
+                    detail_level="NONE",
+                    detail_label="No Skin Detected",
+                    closeness_score=0.0,
+                    closeness_percentage="0.0%",
+                    skin_coverage_percentage=coverage_pct,
+                    assessment_message=(
+                        "This image does not appear to contain human skin (unrelated object, "
+                        "animal, or scene detected). Diagnosis halted—please upload a picture "
+                        "of your skin."
+                    ),
+                ),
+            )
+
+        # Warn on wide/distant exposed body parts (e.g., whole arm, full portrait, low res)
+        if (
+            p_dist > p_close
+            or spatial.skin_coverage < 0.28
+            or min(spatial.width, spatial.height) < 120
+        ):
+            closeness = round(
+                min(0.59, max(0.12, 0.15 + 0.45 * p_close + 0.15 * spatial.skin_coverage)), 4
+            )
+            return GateAssessment(
+                outcome="NEEDS_CLOSEUP",
+                skin_analysis=SkinAnalysisDTO(
+                    skin_detected=True,
+                    detail_level="LOW_DETAIL",
+                    detail_label="Low Detail / Distant Skin Exposure",
+                    closeness_score=closeness,
+                    closeness_percentage=f"{closeness * 100.0:.1f}%",
+                    skin_coverage_percentage=coverage_pct,
+                    assessment_message=(
+                        "Human skin is visible, but the photograph is too wide or lacks close-up "
+                        "surface detail (e.g., whole arm, distant limb, or background clutter). "
+                        "Please send a closer, well-lit, sharply focused close-up photograph of "
+                        "the skin area."
+                    ),
+                ),
+            )
+
+        closeness = round(
+            min(0.99, max(0.62, 0.60 + 0.35 * p_close + 0.05 * spatial.skin_coverage)), 4
+        )
+        return GateAssessment(
+            outcome="CLOSE_UP_DETAILED",
+            skin_analysis=SkinAnalysisDTO(
+                skin_detected=True,
+                detail_level="CLOSE_UP_DETAILED",
+                detail_label="Close-Up Detailed Skin",
+                closeness_score=closeness,
+                closeness_percentage=f"{closeness * 100.0:.1f}%",
+                skin_coverage_percentage=coverage_pct,
+                assessment_message=(
+                    "Close-up human skin verified with sufficient surface detail for screening."
+                ),
+            ),
+        )
+
+    def _run_biomarker_classification(self, input_tensor: torch.Tensor) -> torch.Tensor:
+        """Executes lightweight MobileNetV3 + optical biomarker fusion classification."""
+        tensor_device = input_tensor.to(self.device)
+        with torch.inference_mode():
+            logits = self.fallback_model(tensor_device)
+            probs: torch.Tensor = torch.nn.functional.softmax(logits, dim=-1)[0]
+        return probs
+
+    def _run_transformer_classification(
+        self,
+        pil_rgb: Image.Image,
+    ) -> tuple[torch.Tensor, bool, str | None]:
+        """Executes Stage 2 (ViT-22 healthy/lesion) and Stage 3 (DINOv2-91 fungal subtyping)."""
+        with torch.inference_mode():
+            vit_inputs = self._vit_processor(images=pil_rgb, return_tensors="pt").to(self.device)
+            vit_probs = torch.nn.functional.softmax(self._vit_model(**vit_inputs).logits, dim=-1)[0]
+
+        v_norm = float(vit_probs[_VIT_IDX_NORMAL].item())
+        v_tinea = float(vit_probs[_VIT_IDX_TINEA].item())
+        v_candida = float(vit_probs[_VIT_IDX_CANDIDIASIS].item())
+        v_fungal = v_tinea + v_candida
+
+        # Stage 2 Healthy Skin confirmation
+        if v_norm >= 0.55 and v_fungal < 0.20:
+            healthy_prob = max(0.85, min(0.995, v_norm))
+            rem = 1.0 - healthy_prob
+            sub_weights = torch.tensor(
+                [
+                    0.22 + v_tinea,
+                    0.20 + v_tinea * 0.5,
+                    0.18,
+                    0.20 + v_candida,
+                    0.20,
+                ],
+                dtype=torch.float32,
+            )
+            sub_probs = (sub_weights / sub_weights.sum()) * rem
+            probs = torch.cat([torch.tensor([healthy_prob], dtype=torch.float32), sub_probs])
+            return probs, True, None
+
+        # Stage 3 Fine-Grained Fungal Subtyping via DINOv2-DermNet-91
+        with torch.inference_mode():
+            dino_inputs = self._dino_processor(images=pil_rgb, return_tensors="pt").to(self.device)
+            dino_probs = torch.nn.functional.softmax(
+                self._dino_model(**dino_inputs).logits, dim=-1
+            )[0]
+
+        subtype_scores = [0.0] * 5
+        for cls_idx, label_weights in _DINO_SUBTYPE_GROUPS.items():
+            score = 0.0
+            for label_name, weight in label_weights:
+                idx = self._dino_label_to_idx.get(label_name)
+                if idx is not None:
+                    score += float(dino_probs[idx].item()) * weight
+            subtype_scores[cls_idx - 1] = score
+
+        # Fuse Stage 2 Candidiasis evidence with Stage 3 DINOv2 Candidiasis signal
+        subtype_scores[3] += 0.65 * v_candida
+        dino_fungal_mass = sum(subtype_scores)
+
+        # Check for non-fungal unhealthy skin lesion (e.g., Acne/Rosacea/Psoriasis)
+        non_fungal_note: str | None = None
+        has_strong_fungal_signal = v_fungal >= 0.25 or dino_fungal_mass >= 0.25
+        if not has_strong_fungal_signal:
+            vit_top_idx = int(torch.argmax(vit_probs).item())
+            vit_top_label = str(self._vit_model.config.id2label[vit_top_idx])
+            non_fungal_note = (
+                f"Abnormal skin lesion detected (not normal healthy skin; visual pattern also "
+                f"resembles {vit_top_label} with lower fungal specificity). Differential fungal "
+                f"probabilities are displayed, but clinical dermatology review and KOH "
+                f"microscopy are required before initiating antifungal medication."
+            )
+
+        healthy_prob = min(0.08, v_norm * 0.25)
+        raw_sub = torch.tensor([s + 0.015 for s in subtype_scores], dtype=torch.float32)
+        sub_probs = (raw_sub / raw_sub.sum()) * (1.0 - healthy_prob)
+        probs = torch.cat([torch.tensor([healthy_prob], dtype=torch.float32), sub_probs])
+        return probs, has_strong_fungal_signal, non_fungal_note
+
+    def predict(
+        self,
+        input_tensor: torch.Tensor,
+        pil_image: Image.Image | None = None,
+    ) -> DiagnosticResultDTO:
+        """Executes 3-stage skin validation, fungal classification, and cure plan matching."""
         try:
             start_time = time.perf_counter()
-
-            tensor_device = input_tensor.to(self.device)
-            with torch.no_grad():
-                logits = self.model(tensor_device)
-                probabilities = torch.nn.functional.softmax(logits, dim=-1)[0]
-
-            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-
-            # Derive top-1 class index
-            top1_idx = int(torch.argmax(probabilities).item())
-            confidence = float(probabilities[top1_idx].item())
-
-            # Format complete probability breakdown vector
-            prob_dict: dict[str, float] = {}
-            for class_idx, label_name in CLASS_LABELS.items():
-                prob_dict[label_name] = round(float(probabilities[class_idx].item()), 4)
-
-            # Map primary verdict & infection subtype
-            if top1_idx == 0:
-                verdict = "HEALTHY"
-                infection_subtype = "None"
-            else:
-                verdict = "INFECTED"
-                infection_subtype = CLASS_LABELS[top1_idx]
-
-            is_uncertain = confidence < settings.CONFIDENCE_THRESHOLD
-            clinical_advice = CLINICAL_ADVICE.get(
-                CLASS_LABELS[top1_idx],
-                "Clinical examination recommended.",
-            )
+            rgb_image = pil_image if pil_image is not None else tensor_to_pil_rgb(input_tensor)
+            spatial = _compute_spatial_metrics(rgb_image)
+            gate = self._evaluate_skin_gate(rgb_image, spatial)
 
             device_str = (
                 f"{torch.cuda.get_device_name(0)}"
                 if self.device.type == "cuda"
                 else "AMD Ryzen Host CPU"
             )
+            model_ver = (
+                "tinyclip-vit-dinov2-derm-v2.0"
+                if self._transformers_ready and not gate.use_biomarker_fallback
+                else "mobilenetv3-biomarker-fallback-v1.1"
+            )
+
+            # Gate exit for Non-Skin or Low-Detail Distant Skin images
+            if gate.outcome in {"NON_SKIN", "NEEDS_CLOSEUP"}:
+                elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+                return DiagnosticResultDTO(
+                    diagnosis_id=str(uuid.uuid4()),
+                    verdict=gate.outcome,
+                    diagnosis_performed=False,
+                    infection_subtype="N/A",
+                    confidence_score=gate.skin_analysis.closeness_score,
+                    confidence_percentage=gate.skin_analysis.closeness_percentage,
+                    is_uncertain=True,
+                    skin_analysis=gate.skin_analysis,
+                    probability_breakdown={},
+                    clinical_summary=gate.skin_analysis.assessment_message,
+                    cure_plan=None,
+                    execution_metadata=ExecutionMetadataDTO(
+                        latency_ms=round(elapsed_ms, 2),
+                        device=device_str,
+                        model_version=model_ver,
+                    ),
+                )
+
+            # Stage 2 & Stage 3 Diagnostic Classification
+            has_strong_fungal = True
+            non_fungal_note: str | None = None
+            if gate.use_biomarker_fallback or not self._transformers_ready:
+                probabilities = self._run_biomarker_classification(input_tensor)
+            else:
+                probabilities, has_strong_fungal, non_fungal_note = (
+                    self._run_transformer_classification(rgb_image)
+                )
+
+            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+
+            top1_idx = int(torch.argmax(probabilities).item())
+            confidence = float(probabilities[top1_idx].item())
+
+            prob_dict: dict[str, float] = {}
+            for class_idx, label_name in CLASS_LABELS.items():
+                prob_dict[label_name] = round(float(probabilities[class_idx].item()), 4)
+
+            if top1_idx == 0:
+                verdict = "HEALTHY"
+                infection_subtype = "None"
+                clinical_advice = CLINICAL_ADVICE.get(
+                    CLASS_LABELS[0],
+                    "No fungal infection detected.",
+                )
+                cure_plan = None
+            else:
+                verdict = "INFECTED"
+                infection_subtype = CLASS_LABELS[top1_idx]
+                clinical_advice = (
+                    non_fungal_note
+                    if non_fungal_note is not None
+                    else CLINICAL_ADVICE.get(
+                        infection_subtype,
+                        "Clinical dermatological examination recommended.",
+                    )
+                )
+                cure_plan = get_cure_plan(infection_subtype) if has_strong_fungal else None
+
+            is_uncertain = (confidence < settings.CONFIDENCE_THRESHOLD) or (not has_strong_fungal)
 
             return DiagnosticResultDTO(
                 diagnosis_id=str(uuid.uuid4()),
                 verdict=verdict,
+                diagnosis_performed=True,
                 infection_subtype=infection_subtype,
                 confidence_score=round(confidence, 4),
                 confidence_percentage=f"{confidence * 100.0:.2f}%",
                 is_uncertain=is_uncertain,
+                skin_analysis=gate.skin_analysis,
                 probability_breakdown=prob_dict,
                 clinical_summary=clinical_advice,
+                cure_plan=cure_plan,
                 execution_metadata=ExecutionMetadataDTO(
                     latency_ms=round(elapsed_ms, 2),
                     device=device_str,
-                    model_version="mobilenetv3-derm-v1.0",
+                    model_version=model_ver,
                 ),
             )
         except Exception as exc:

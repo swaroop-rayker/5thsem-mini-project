@@ -299,7 +299,7 @@ export const App: React.FC = () => {
                 </div>
                 <div>
                   <h4 className="text-xs font-semibold text-slate-800 dark:text-slate-200">Inference Backbone</h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">MobileNetV3 / Vision Transformer</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">TinyCLIP Gate + ViT / DINOv2</p>
                   <p className="text-[10px] font-mono text-amber-600 dark:text-amber-400">
                     Status: {health?.subsystems.model_engine || 'Ready'}
                   </p>

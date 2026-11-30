@@ -1,4 +1,6 @@
-"""Schemas and constants for skin fungal infection diagnosis and clinical telemetry."""
+"""Schemas and constants for skin fungal infection diagnosis, skin framing, and cure plans."""
+
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -19,27 +21,79 @@ CLINICAL_ADVICE: dict[str, str] = {
         "Standard dermatological hygiene is recommended."
     ),
     "Tinea Corporis (Body Ringworm)": (
-        "Erythematous annular lesion displaying active erythematous scaly margins with central "
-        "clearing, characteristic of dermatophytosis (Tinea Corporis). Clinical correlation and "
-        "potassium hydroxide (KOH) direct examination recommended before topical terbinafine."
+        "Erythematous annular lesion displaying active scaly margins with central clearing, "
+        "characteristic of dermatophytosis (Tinea Corporis). Clinical correlation and "
+        "10–20% potassium hydroxide (KOH) microscopy recommended before starting therapy."
     ),
     "Tinea Pedis (Athlete's Foot)": (
-        "Interdigital maceration, scaling, and pruritic erythema affecting the plantar foot "
-        "surface, consistent with Tinea Pedis. Keep feet dry, aerated, and use topical allylamines."
+        "Interdigital maceration, scaling, and pruritic erythema affecting the foot surface, "
+        "consistent with Tinea Pedis. Keep feet clean, dry, aerated, and initiate topical "
+        "antifungal care."
     ),
     "Tinea Cruris (Jock Itch)": (
-        "Sharply demarcated pruritic erythematous plaques located along the groin and upper inner "
-        "thighs, consistent with dermatophyte Tinea Cruris. Avoid occlusive clothing."
+        "Sharply demarcated pruritic erythematous plaques along skin folds and groin creases, "
+        "consistent with dermatophyte Tinea Cruris. Avoid tight occlusive clothing."
     ),
     "Cutaneous Candidiasis": (
-        "Macerated erythematous patches with distinct satellite pustules and peripheral "
-        "collarette of scales, characteristic of Candida albicans infection."
+        "Bright erythematous patches with maceration and characteristic peripheral satellite "
+        "papules/pustules, typical of Candida albicans superficial infection."
     ),
     "Tinea Versicolor (Pityriasis Versicolor)": (
-        "Hypopigmented or hyperpigmented finely scaly macules along the trunk and chest, "
-        "typical of Malassezia proliferation. Topical selenium sulfide or ketoconazole indicated."
+        "Hypopigmented or hyperpigmented finely scaly macules along the trunk, neck, or chest, "
+        "typical of Malassezia yeast proliferation."
     ),
 }
+
+
+class SkinAnalysisDTO(BaseModel):
+    """Skin presence and framing detail assessment telemetry."""
+
+    skin_detected: bool = Field(
+        ...,
+        description="True if human skin tissue is present; False for unrelated images",
+    )
+    detail_level: Literal["NONE", "LOW_DETAIL", "CLOSE_UP_DETAILED"] = Field(
+        ...,
+        description="Framing and surface detail level of uploaded skin image",
+    )
+    detail_label: str = Field(..., description="Human-readable framing detail classification")
+    closeness_score: float = Field(
+        ...,
+        ge=0.0,
+        le=1.0,
+        description="Normalized closeness/detail score [0.00, 1.00]",
+    )
+    closeness_percentage: str = Field(..., description="Formatted closeness percentage string")
+    skin_coverage_percentage: str = Field(
+        ...,
+        description="Estimated percentage of frame containing skin pixels",
+    )
+    assessment_message: str = Field(
+        ...,
+        description="Actionable user guidance regarding skin presence and photo framing",
+    )
+
+
+class CureStepDTO(BaseModel):
+    """Single ordered phase inside a structured fungal treatment sequence."""
+
+    step_number: int = Field(..., ge=1)
+    phase: str
+    action: str
+    duration: str
+
+
+class CurePlanDTO(BaseModel):
+    """Structured preliminary treatment and hygiene plan for a detected fungal infection."""
+
+    condition_name: str
+    summary: str
+    topical_ointments: list[str]
+    oral_pills: list[str]
+    home_remedies_and_hygiene: list[str]
+    total_duration: str
+    treatment_sequence: list[CureStepDTO]
+    medical_disclaimer: str
 
 
 class ExecutionMetadataDTO(BaseModel):
@@ -54,18 +108,31 @@ class DiagnosticResultDTO(BaseModel):
     """Primary clinical diagnostic response payload adhering to API-001 specification."""
 
     diagnosis_id: str
-    verdict: str = Field(..., description="Categorical outcome: HEALTHY or INFECTED")
+    verdict: str = Field(
+        ...,
+        description="Categorical outcome: HEALTHY, INFECTED, NON_SKIN, or NEEDS_CLOSEUP",
+    )
+    diagnosis_performed: bool = Field(
+        ...,
+        description="True if skin quality allowed fungal screening; False if gated",
+    )
     infection_subtype: str = Field(..., description="Specific fungal classification name or None")
     confidence_score: float = Field(
-        ..., description="Normalized confidence probability [0.00, 1.00]"
+        ...,
+        description="Normalized confidence probability [0.00, 1.00]",
     )
     confidence_percentage: str = Field(..., description="Formatted percentage string")
     is_uncertain: bool = Field(..., description="True if top-1 confidence falls below threshold")
+    skin_analysis: SkinAnalysisDTO
     probability_breakdown: dict[str, float] = Field(
         ...,
-        description="Probability distribution across all candidate classes",
+        description="Probability distribution across candidate classes (empty if not diagnosed)",
     )
     clinical_summary: str = Field(..., description="Diagnostic clinical guidance snippet")
+    cure_plan: CurePlanDTO | None = Field(
+        default=None,
+        description="Recommended cure plan populated when fungal infection is detected",
+    )
     execution_metadata: ExecutionMetadataDTO
 
 

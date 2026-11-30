@@ -15,7 +15,7 @@ from app.schemas.diagnosis import (
     DiagnosisHistoryResponseData,
     DiagnosticResultDTO,
 )
-from app.services.image_processor import process_image_to_tensor, validate_image_payload
+from app.services.image_processor import process_image_full, validate_image_payload
 from app.services.model_engine import get_inference_engine
 
 router = APIRouter()
@@ -66,14 +66,14 @@ async def diagnose_skin_image(
     validate_image_payload(raw_bytes, image.content_type)
 
     # Process image through EXIF transposition and ImageNet normalization per F3.AC1
-    tensor, _ = process_image_to_tensor(raw_bytes)
+    tensor, pil_image, _ = process_image_full(raw_bytes)
 
-    # Execute deep learning forward pass under torch.no_grad() per F3.AC2 & F3.AC3
+    # Execute 3-stage skin validation and deep learning forward pass per F3.AC2–F3.AC4
     engine = get_inference_engine()
-    result = engine.predict(tensor)
+    result = engine.predict(tensor, pil_image=pil_image)
 
-    # If user is authenticated, persist audit history to SQLite database
-    if optional_user:
+    # Persist clinical audit history only when skin diagnosis actually executed (DATA-001)
+    if optional_user and result.diagnosis_performed:
         filename = image.filename or "skin_sample.jpg"
         record = Diagnosis(
             id=result.diagnosis_id,

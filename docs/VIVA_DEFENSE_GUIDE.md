@@ -22,13 +22,13 @@
    - Show the instant metadata display: File size, format, and image dimensions.
    - Point out the inspection reticle crosshair overlay.
    - Click **"Run Fungal Screening & Diagnosis"**.
-   - Show that within **~15 milliseconds**, the result card renders:
+   - Show that the result card displays the **Skin Presence & Framing Gate** telemetry (`Skin Detected: Yes`, `Close-Up`, `Skin Coverage`) alongside:
      - **Verdict Banner:** `INFECTED` (Amber alert).
      - **Identified Class:** `Tinea Corporis (Body Ringworm)`.
-     - **Confidence Score:** High probability with clinical advisory snippet.
-3. **Probability Breakdown Disclosure:**
-   - Click **"Show Distribution"**.
-   - Show the animated percentage bars across all 6 candidate classes.
+     - **Confidence Score:** High probability with clinical advisory snippet and **Recommended Cure & Care Plan** (step-by-step sequence, ointments, physician-supervised oral pills, supportive hygiene, and duration).
+3. **Probability Breakdown & Rejection Gate Demo:**
+   - Click **"Show Distribution"** to display percentage bars across all 6 candidate classes.
+   - Optionally demonstrate uploading an unrelated photo (e.g., an animal or solid object) to show the `NON_SKIN` gate halting diagnosis, and a wide/whole-arm photo showing the `NEEDS_CLOSEUP` framing warning.
 4. **Testing Healthy Control:**
    - Click **"Clear"**, then upload `data/sample_images/sample_healthy_skin.jpg`.
    - Click **"Run Fungal Screening & Diagnosis"**.
@@ -107,6 +107,18 @@ Our `docker-compose.yml` orchestrates two multi-stage services:
 1. `backend`: Python 3.11-slim installing PyTorch, FastAPI, and Uvicorn, mounting the persistent data volume `skin_fungal_data`.
 2. `frontend`: Node 20-alpine building the optimized Vite bundle, served through a lightweight Nginx container that also reverse-proxies `/api` requests to `:8000`.
 A single `docker compose up --build` starts both containers, and `docker compose down` stops them cleanly.
+
+---
+
+### Q11: How does the system prevent unrelated objects or distant photos from being misdiagnosed?
+**Answer:**  
+Before fungal classification executes, Stage 1 runs a **Skin Presence & Framing Gate** combining zero-shot vision-language similarity (`TinyCLIP-ViT-40M-32`) with a Fitzpatrick-inclusive YCbCr/RGB skin coverage mask. Unrelated photos (e.g., dogs, food, inanimate objects) are halted immediately (`NON_SKIN`) in ~30 ms without running disease inference. Wide-angle exposures showing partial skin alongside background clutter (e.g., a full arm) are recognized as skin (`skin_detected: true`) but flagged as `NEEDS_CLOSEUP`, instructing the patient to upload a sharper close-up instead of issuing a risky guess.
+
+---
+
+### Q12: How does the Cure Plan feature maintain clinical safety?
+**Answer:**  
+Each of the five fungal subtypes links to a structured `CurePlanDTO` in [cure_plans.py](file:///d:/Mini_project%205th%20sem/backend/app/services/cure_plans.py) detailing first-line topical ointments (e.g., Terbinafine 1% for dermatophytes, Clotrimazole/Nystatin for *Candida*), home hygiene containment (avoiding steroid creams to prevent *Tinea incognito*), total duration, and a numbered step sequence. Oral systemic antifungals are explicitly marked **Physician Prescription Required**, accompanied by a mandatory KOH microscopy confirmation disclaimer.
 
 ---
 

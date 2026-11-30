@@ -2,7 +2,37 @@
  * Core TypeScript definitions matching backend API-001 specification.
  */
 
-export type DiagnosticVerdict = 'HEALTHY' | 'INFECTED';
+export type DiagnosticVerdict = 'HEALTHY' | 'INFECTED' | 'NON_SKIN' | 'NEEDS_CLOSEUP';
+
+export type SkinDetailLevel = 'NONE' | 'LOW_DETAIL' | 'CLOSE_UP_DETAILED';
+
+export interface SkinAnalysisDTO {
+  skin_detected: boolean;
+  detail_level: SkinDetailLevel;
+  detail_label: string;
+  closeness_score: number;
+  closeness_percentage: string;
+  skin_coverage_percentage: string;
+  assessment_message: string;
+}
+
+export interface CureStepDTO {
+  step_number: number;
+  phase: string;
+  action: string;
+  duration: string;
+}
+
+export interface CurePlanDTO {
+  condition_name: string;
+  summary: string;
+  topical_ointments: string[];
+  oral_pills: string[];
+  home_remedies_and_hygiene: string[];
+  total_duration: string;
+  treatment_sequence: CureStepDTO[];
+  medical_disclaimer: string;
+}
 
 export interface ProbabilityBreakdown {
   [className: string]: number;
@@ -17,12 +47,15 @@ export interface ExecutionMetadata {
 export interface DiagnosticResultDTO {
   diagnosis_id: string;
   verdict: DiagnosticVerdict;
+  diagnosis_performed: boolean;
   infection_subtype: string;
   confidence_score: number;
   confidence_percentage: string;
   is_uncertain: boolean;
+  skin_analysis: SkinAnalysisDTO;
   probability_breakdown: ProbabilityBreakdown;
   clinical_summary: string;
+  cure_plan?: CurePlanDTO | null;
   execution_metadata: ExecutionMetadata;
 }
 

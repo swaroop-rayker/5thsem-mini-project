@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 import torch
 
-from app.services.image_processor import process_image_to_tensor
+from app.services.image_processor import process_image_full
 from app.services.model_engine import get_inference_engine
 
 
@@ -21,7 +21,7 @@ def generate_benchmark_image(width: int = 512, height: int = 512) -> bytes:
 def run_latency_benchmark(num_iterations: int = 50) -> None:
     """Runs repeated inference passes and computes percentiles (p50, p90, p95, p99)."""
     print("=" * 70)
-    print("DERMASCAN INFERENCE LATENCY BENCHMARK (NFR-001 AUDIT)")
+    print("SKIN FUNGAL DETECTION INFERENCE LATENCY BENCHMARK (NFR-001 AUDIT)")
     print("=" * 70)
 
     engine = get_inference_engine()
@@ -29,8 +29,8 @@ def run_latency_benchmark(num_iterations: int = 50) -> None:
 
     # Warmup pass
     print("\nExecuting model warm-up pass...")
-    tensor, _ = process_image_to_tensor(raw_sample)
-    _ = engine.predict(tensor)
+    tensor, pil_im, _ = process_image_full(raw_sample)
+    _ = engine.predict(tensor, pil_image=pil_im)
     print("Warm-up complete. Starting benchmark iterations...")
 
     preprocess_latencies: list[float] = []
@@ -41,11 +41,11 @@ def run_latency_benchmark(num_iterations: int = 50) -> None:
         t0 = time.perf_counter()
 
         # Step 1: Preprocessing
-        tensor, _ = process_image_to_tensor(raw_sample)
+        tensor, pil_im, _ = process_image_full(raw_sample)
         t1 = time.perf_counter()
 
         # Step 2: PyTorch Model Forward Pass
-        result = engine.predict(tensor)
+        result = engine.predict(tensor, pil_image=pil_im)
         t2 = time.perf_counter()
 
         prep_ms = (t1 - t0) * 1000.0

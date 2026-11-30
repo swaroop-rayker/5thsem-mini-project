@@ -99,18 +99,19 @@ To eliminate the resource footprint of an external database container on develop
 * `PRAGMA synchronous=NORMAL;` balances durability with sub-millisecond local disk commits.
 * `PRAGMA foreign_keys=ON;` guarantees relational integrity across user accounts and diagnosis records.
 
-### 4.3 MobileNetV3 Diagnostic Classification Head
-The pre-trained vision backbone extracts high-dimensional spatial feature maps that are flattened through global average pooling into a 6-dimensional classification projection:
+### 4.3 Three-Stage Vision-Language & Dermatology Transformer Pipeline
+To reject unrelated non-skin uploads, detect distant low-detail framing, and accurately classify skin fungal infections across diverse Fitzpatrick phototypes (I–VI), the inference engine implements a staged ensemble ([ADR-0007](file:///d:/Mini_project%205th%20sem/docs/decisions/ADR-0007-multistage-skin-gate-and-cure-plan.md)):
+1. **Stage 1 — Skin Presence & Framing Gate (`TinyCLIP-ViT-40M-32` + Dermal Spatial Mask):** Evaluates zero-shot image-text similarity against close-up skin, wide/distant exposure, and non-skin object prototypes alongside YCbCr/RGB skin coverage. Unrelated images halt inference (`NON_SKIN`); wide-angle body/arm photos trigger a close-up recapture warning (`NEEDS_CLOSEUP`).
+2. **Stage 2 — Healthy vs. Pathological Screening (`LaurianeMD/vit-skin-disease`):** Separates normal healthy skin tissue from active cutaneous pathology.
+3. **Stage 3 — Fungal Subtyping & Clinical Cure Plan (`alxfgh/dinov2-base-finetuned-dermnet`):** Projects 91 DermNet outputs into the 6 canonical Softmax classes:
+   1. Healthy Skin Control
+   2. Tinea Corporis (Body Ringworm)
+   3. Tinea Pedis (Athlete's Foot)
+   4. Tinea Cruris (Jock Itch)
+   5. Cutaneous Candidiasis
+   6. Tinea Versicolor (Pityriasis Versicolor)
 
-$$\hat{y} = \text{Softmax}\left( W_c \cdot \phi(x) + b_c \right)$$
-
-where $\phi(x)$ represents the convolutional feature representations and $W_c \in \mathbb{R}^{6 \times d}$ maps features into the 6 canonical target classes:
-1. Healthy Skin Control
-2. Tinea Corporis (Body Ringworm)
-3. Tinea Pedis (Athlete's Foot)
-4. Tinea Cruris (Jock Itch)
-5. Cutaneous Candidiasis
-6. Tinea Versicolor (Pityriasis Versicolor)
+For every confirmed fungal infection, the backend attaches a structured `CurePlanDTO` listing first-line topical ointments, physician-supervised oral medications, supportive hygiene remedies, expected duration, and an ordered treatment sequence. An offline `SkinFungalClassifierNet` (MobileNetV3 + Optical Biomarker Fusion) guarantees fallback continuity (`F3.AC5`).
 
 ---
 
@@ -123,10 +124,10 @@ The test harness operates against an active SQLite test database instance with *
 | :--- | :--- | :--- | :--- |
 | `test_auth.py` | Registration, Argon2id hashing, login, password reset | 5 | **PASSED** |
 | `test_health.py`| Subsystem telemetry & hardware device inspection | 2 | **PASSED** |
-| `test_inference.py` | Tensor normalization, corrupt image handling, forward pass | 5 | **PASSED** |
+| `test_inference.py` | Preprocessing, skin/framing gate, 3-stage inference, cure plans | 10 | **PASSED** |
 | `test_users.py` | Profile auditing, authenticated password change, themes | 4 | **PASSED** |
-| **Total Test Suite** | **Comprehensive System Validation** | **16 Tests** | **100% Passed** |
-| **Code Coverage** | **671 Statements Analyzed** | **607 Covered** | **90.0% Coverage** |
+| **Total Test Suite** | **Comprehensive System Validation** | **21 Tests** | **100% Passed** |
+| **Code Coverage** | **949 Statements Analyzed** | **838 Covered** | **88% Coverage** |
 
 ### 5.2 Latency Benchmark Analysis (50 Iterations)
 Evaluated using synthetic dermatological photographs ($512 \times 512$ resolution) running through image decoding, EXIF handling, bilinear resizing, tensor normalization, and PyTorch forward pass:

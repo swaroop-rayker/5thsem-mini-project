@@ -53,28 +53,24 @@ def validate_image_payload(
         )
 
 
-def process_image_to_tensor(raw_bytes: bytes) -> tuple[torch.Tensor, tuple[int, int]]:
-    """Decodes image bytes, fixes orientation, resizes to 224x224, and normalizes into tensor."""
+def _decode_oriented_rgb(raw_bytes: bytes) -> Image.Image:
+    """Decodes image bytes, applies EXIF orientation transposition, and enforces RGB mode."""
+    buffer = io.BytesIO(raw_bytes)
+    raw_image = Image.open(buffer)
+    oriented_image = ImageOps.exif_transpose(raw_image)
+    if oriented_image is None:
+        oriented_image = raw_image
+    return oriented_image.convert("RGB") if oriented_image.mode != "RGB" else oriented_image
+
+
+def process_image_full(raw_bytes: bytes) -> tuple[torch.Tensor, Image.Image, tuple[int, int]]:
+    """Decodes bytes to EXIF-corrected RGB Image and normalized [1, 3, 224, 224] tensor."""
     try:
-        buffer = io.BytesIO(raw_bytes)
-        raw_image = Image.open(buffer)
-
-        # Correct orientation based on mobile camera EXIF metadata (resolves ERR-0002)
-        oriented_image = ImageOps.exif_transpose(raw_image)
-
-        # Force conversion to 3-channel RGB (handles RGBA, grayscale, paletted)
-        if oriented_image.mode != "RGB":
-            rgb_image = oriented_image.convert("RGB")
-        else:
-            rgb_image = oriented_image
-
+        rgb_image = _decode_oriented_rgb(raw_bytes)
         original_dimensions: tuple[int, int] = rgb_image.size
-
-        # Apply transformation pipeline and add batch dimension [1, 3, 224, 224]
-        tensor = _transform_pipeline(rgb_image)
-        batched_tensor: torch.Tensor = tensor.unsqueeze(0)
-
-        return batched_tensor, original_dimensions
+        tensor: torch.Tensor = _transform_pipeline(rgb_image)
+        batched_tensor = tensor.unsqueeze(0)
+        return batched_tensor, rgb_image, original_dimensions
     except ValidationAppError:
         raise
     except Exception as exc:
@@ -83,3 +79,18 @@ def process_image_to_tensor(raw_bytes: bytes) -> tuple[torch.Tensor, tuple[int, 
             code="IMAGE_CORRUPTED",
             details={"error_detail": str(exc)},
         ) from exc
+
+
+def process_image_to_tensor(raw_bytes: bytes) -> tuple[torch.Tensor, tuple[int, int]]:
+    """Decodes image bytes, fixes orientation, resizes to 224x224, and normalizes into tensor."""
+    batched_tensor, _, original_dimensions = process_image_full(raw_bytes)
+    return batched_tensor, original_dimensions
+
+
+def tensor_to_pil_rgb(input_tensor: torch.Tensor) -> Image.Image:
+    """Reconstructs an RGB PIL Image from an ImageNet-normalized [1, 3, H, W] tensor."""
+    mean = torch.tensor(IMAGENET_MEAN, device=input_tensor.device).view(1, 3, 1, 1)
+    std = torch.tensor(IMAGENET_STD, device=input_tensor.device).view(1, 3, 1, 1)
+    rgb = (input_tensor * std + mean).clamp(0.0, 1.0)[0]
+    uint8_arr = (rgb.permute(1, 2, 0).detach().cpu() * 255.0).round().to(torch.uint8).numpy()
+    return Image.fromarray(uint8_arr, mode="RGB")

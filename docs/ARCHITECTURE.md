@@ -65,13 +65,13 @@ graph TD
   * Creation of cryptographic, single-use password reset tokens with 15-minute validity windows.
 
 ### 2.4 Deep Learning Inference Engine
-* **Technology:** PyTorch 2.x, Torchvision, PIL (Pillow), Hugging Face Transformers.
+* **Technology:** PyTorch 2.x, Torchvision, PIL (Pillow), Hugging Face Transformers (`TinyCLIP-ViT-40M-32`, `LaurianeMD/vit-skin-disease`, `alxfgh/dinov2-base-finetuned-dermnet-lr3-5-0.05wd-csr`).
 * **Responsibilities:**
-  * Initializing pre-trained Vision Transformer / EfficientNet weights on startup.
-  * Decoding uploaded raw image buffers, verifying image sanity, and transforming into normalized tensors $(3 \times 224 \times 224)$.
-  * Executing tensor forward pass within `torch.no_grad()` to guarantee deterministic memory reclamation.
-  * Softmax probability calculation and mapping tensor indices to fungal classes.
-  * Automatic hardware dispatch to NVIDIA RTX 4050 (`cuda:0`) with automatic fallback to AMD CPU (`cpu`).
+  * Stage 1 Gate: Detecting whether human skin is present and assessing framing detail (`NON_SKIN` vs. `NEEDS_CLOSEUP` vs. `CLOSE_UP_DETAILED`) via `TinyCLIP-ViT-40M-32` zero-shot prototypes fused with Fitzpatrick-inclusive dermal chrominance masks.
+  * Stage 2 Screening: Differentiating healthy skin from active dermatological lesions using `LaurianeMD/vit-skin-disease`.
+  * Stage 3 Fungal Subtyping & Cure Plan: Mapping 91-class `DINOv2-DermNet` predictions into the 6 canonical fungal/healthy categories, computing calibrated Softmax probabilities, and attaching structured clinical cure plans for confirmed fungal infections.
+  * Offline Resilience: Falling back transparently to `SkinFungalClassifierNet` (MobileNetV3 + Optical Biomarkers) if HuggingFace checkpoints are absent offline.
+  * Automatic hardware dispatch to NVIDIA RTX 4050 (`cuda:0`) with transparent fallback to AMD CPU (`cpu`).
 
 ### 2.5 Data Persistence Layer
 * **Technology:** SQLAlchemy 2.0 (Asyncio), `aiosqlite`, SQLite 3 with Write-Ahead Logging (WAL).

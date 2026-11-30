@@ -135,8 +135,9 @@ Key-value preferences for UI appearance and clinical workspace customisation.
 3. **Reset Token Lifecycle Invariant:** A token is valid if and only if:
    $$\text{consumed\_at is NULL} \quad \land \quad \text{expires\_at} > \text{UTC\_TIMESTAMP}()$$
    Once consumed, `consumed_at` is set immediately in the same transaction.
-4. **Diagnosis Output Invariant:**
-   * If `verdict == 'HEALTHY'`, `infection_subtype` must be `'NONE'`.
+4. **Diagnosis Output & Audit Invariant:**
+   * Completed diagnostic records persisted in `diagnoses` strictly enforce `verdict IN ('HEALTHY', 'INFECTED')`. Pre-screening gate rejections (`NON_SKIN`) and framing warnings (`NEEDS_CLOSEUP`, where `diagnosis_performed == False`) are returned to the client immediately without polluting clinical audit history.
+   * If `verdict == 'HEALTHY'`, `infection_subtype` must be `'None'` (or `'NONE'`).
    * If `verdict == 'INFECTED'`, `infection_subtype` must be one of the validated fungal classes.
    * `confidence_score` must strictly satisfy $0.0 \le \text{confidence\_score} \le 1.0$.
 5. **Database Storage Invariant:** The database runs in SQLite WAL (Write-Ahead Logging) mode, enabling non-blocking concurrent reads while writes occur.

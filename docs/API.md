@@ -164,39 +164,76 @@ All error responses from HTTP 400 through 500 conform strictly to:
 
 ### 3.1 Execute Skin Image Diagnosis
 * **Endpoint:** `POST /api/v1/diagnose`
-* **Auth Required:** Yes (`Authorization: Bearer <token>`)
+* **Auth Required:** Optional (`Authorization: Bearer <token>` persists diagnosis history when `diagnosis_performed` is `true`)
 * **Request Content-Type:** `multipart/form-data`
 * **Form Fields:**
   * `image`: Binary file (JPEG, PNG, WebP $\le$ 10 MB)
-* **Success Response (`200 OK`):**
+* **Success Response (`200 OK` - Infected Skin Detected):**
 ```json
 {
   "success": true,
   "data": {
     "diagnosis_id": "9a2f1b4c-3d2e-4f5a-8b1c-7d9e0f2a3b4c",
     "verdict": "INFECTED",
+    "diagnosis_performed": true,
     "infection_subtype": "Tinea Corporis (Body Ringworm)",
     "confidence_score": 0.9421,
     "confidence_percentage": "94.21%",
     "is_uncertain": false,
+    "skin_analysis": {
+      "skin_detected": true,
+      "detail_level": "CLOSE_UP_DETAILED",
+      "detail_label": "Close-Up Detailed Skin",
+      "closeness_score": 0.96,
+      "closeness_percentage": "96.0%",
+      "skin_coverage_percentage": "88.4%",
+      "assessment_message": "Close-up human skin photograph verified with clear surface detail."
+    },
     "probability_breakdown": {
-      "Tinea Corporis (Ringworm)": 0.9421,
+      "Healthy Skin (Normal Control)": 0.0039,
+      "Tinea Corporis (Body Ringworm)": 0.9421,
       "Tinea Pedis (Athlete's Foot)": 0.0215,
       "Tinea Cruris (Jock Itch)": 0.0142,
       "Cutaneous Candidiasis": 0.0112,
-      "Tinea Versicolor": 0.0071,
-      "Healthy Skin": 0.0039
+      "Tinea Versicolor (Pityriasis Versicolor)": 0.0071
     },
     "clinical_summary": "Erythematous annular lesion displaying active scaly margins consistent with dermatophytosis (Tinea Corporis). Clinical correlation and potassium hydroxide (KOH) examination recommended.",
+    "cure_plan": {
+      "condition_name": "Tinea Corporis (Body Ringworm)",
+      "summary": "Targeted topical allylamine or azole antifungal regimen with strict hygiene containment.",
+      "topical_ointments": [
+        "Terbinafine 1% cream — apply a thin layer twice daily covering the lesion plus a 2 cm margin of surrounding normal skin."
+      ],
+      "oral_pills": [
+        "Physician-Supervised Only (widespread/refractory lesions): Oral Terbinafine 250 mg once daily for 2 weeks or Itraconazole 100–200 mg daily."
+      ],
+      "home_remedies_and_hygiene": [
+        "Keep affected area clean and completely dry; wear loose breathable cotton clothing."
+      ],
+      "total_duration": "2 to 4 weeks (continue 1 full week after visible lesion clearing to prevent recurrence).",
+      "treatment_sequence": [
+        {
+          "step_number": 1,
+          "phase": "Day 1: Hygiene & Clinical Confirmation",
+          "action": "Cleanse gently with mild soap, pat dry with a separate towel, and avoid topical steroid creams.",
+          "duration": "Day 1 onward"
+        }
+      ],
+      "medical_disclaimer": "Preliminary screening guidance only. Confirm via 10–20% KOH direct microscopy or fungal culture and consult a licensed physician before starting oral antifungals."
+    },
     "execution_metadata": {
-      "latency_ms": 38.4,
+      "latency_ms": 182.4,
       "device": "cuda:0",
-      "model_version": "vit-dermnet-v1.2"
+      "model_version": "tinyclip-vit-dinov2-derm-v2.0"
     }
   },
-  "metadata": { "timestamp": "2026-11-02T22:00:00Z" }
+  "metadata": { "timestamp": "2026-11-30T14:00:00Z" }
 }
 ```
+
+* **Note on Non-Skin & Low-Detail Responses (`200 OK` with `diagnosis_performed: false`):**
+  * When an unrelated object/animal/landscape is uploaded, `verdict` is `"NON_SKIN"`, `skin_analysis.skin_detected` is `false`, `skin_analysis.detail_level` is `"NONE"`, `probability_breakdown` is `{}`, and `cure_plan` is `null`.
+  * When distant/partial skin exposure is uploaded (e.g., whole arm or portrait), `verdict` is `"NEEDS_CLOSEUP"`, `skin_analysis.skin_detected` is `true`, `skin_analysis.detail_level` is `"LOW_DETAIL"`, `probability_breakdown` is `{}`, and `cure_plan` is `null`.
 
 * **Error Response (`422 Unprocessable Entity` - Corrupt / Invalid Image):**
 ```json

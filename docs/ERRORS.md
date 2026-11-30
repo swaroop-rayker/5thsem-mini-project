@@ -83,3 +83,16 @@ Each entry must document:
   4. **Fused Calibrated Output:** Combined deep convolutional features with clinical biomarker logits to produce decisive, accurate classifications.
 * **Verification:** Validated on all test images and across synthetic Fitzpatrick skin phototypes I–VI. Healthy skin yields `HEALTHY` (97.6% confidence); fungal lesions decisively yield `INFECTED` (76%–87% confidence, >99.9% infection probability) with zero false negatives and sub-15ms inference latency.
 
+---
+
+### ERR-0005: Unrelated Image Acceptance, Framing Blindness & Missing Cure Guidance
+* **Phase:** Post-M4 Hardening & Refinement
+* **Symptom:** Non-skin images (animals, food, landscapes, objects) and distant/whole-arm photos bypassed validation and were labeled `HEALTHY` or `INFECTED`, while real-world clinical lighting variations caused false positives/negatives with RGB-only thresholds. No structured treatment guidance was returned for detected infections.
+* **Root Cause:** Optical color heuristics lacked semantic understanding of non-skin objects or camera distance, and the MobileNetV3 projection head lacked pretrained dermatological discrimination weights.
+* **Resolution / Fix:** 
+  Implemented a 3-stage pretrained deep learning pipeline ([ADR-0007](file:///d:/Mini_project%205th%20sem/docs/decisions/ADR-0007-multistage-skin-gate-and-cure-plan.md)):
+  1. **Stage 1 Gate (`TinyCLIP-ViT-40M-32` + Dermal Spatial Mask):** Rejects non-skin inputs (`NON_SKIN`) without diagnosing and flags distant/partial skin exposures (`NEEDS_CLOSEUP`) with closeness telemetry.
+  2. **Stage 2 & Stage 3 (`LaurianeMD/vit-skin-disease` + `alxfgh/dinov2-base-finetuned-dermnet`):** Accurately separates healthy skin from fungal lesions and derives 6-class probability distributions.
+  3. **Structured Cure Plan Engine:** Attaches evidence-based ointments, physician-supervised oral pills, remedies/hygiene, duration, and treatment sequence for every confirmed fungal diagnosis.
+* **Verification:** Empirical evaluation across real DermNet fungal lesions, healthy skin crops, distant hand/arm photos, non-skin objects (dogs, food, leaves, blank frames), and `pytest` integration tests.
+

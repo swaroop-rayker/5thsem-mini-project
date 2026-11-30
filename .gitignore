@@ -29,6 +29,7 @@ models/weights/*.pt
 models/weights/*.pth
 models/weights/*.bin
 models/weights/*.onnx
+models/weights/hf_cache/
 !models/weights/.gitkeep
 
 # SQLite

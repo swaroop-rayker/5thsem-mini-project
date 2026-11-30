@@ -67,17 +67,20 @@
 * **`F3.AC1`:** The inference engine shall accept an image buffer, convert it to RGB, resize it to 224x224 pixels, and normalize pixel intensities against the model's expected mean/standard deviation.
 * **`F3.AC2`:** Inference shall be executed in a dedicated model manager using PyTorch with `torch.no_grad()` to eliminate autograd memory leaks.
 * **`F3.AC3`:** Hardware execution shall dynamically detect CUDA 12 on the RTX 4050 dGPU and allocate tensors to device `cuda:0`; if CUDA is unavailable, it shall seamlessly execute on `cpu`.
-* **`F3.AC4`:** The inference engine shall map output logits through a Softmax function, deriving:
-  1. Primary State: `Healthy` vs `Infected`.
-  2. Infection Subtype: If infected, identifies the specific class: *Tinea Corporis*, *Tinea Pedis*, *Tinea Cruris*, *Cutaneous Candidiasis*, or *Tinea Versicolor*.
-  3. Confidence Score: Top-1 probability (0.00% to 100.00%) and complete distribution across all trained categories.
-* **`F3.AC5`:** In the event of model initialization failure or offline network isolation, the engine shall gracefully fall back to local cached weights or a deterministic baseline model with an explicit diagnostics indicator.
+* **`F3.AC4`:** The inference engine shall pass every validated image through a **Skin Presence & Framing Gate (`TinyCLIP-ViT-40M-32` + Spatial Dermal Mask)**:
+  1. If no human skin is detected (`NON_SKIN`, e.g., animal, object, landscape, blank frame), diagnostic classification shall halt immediately (`diagnosis_performed = false`) and warn the user to upload a skin photograph.
+  2. If partial/distant skin exposure is detected without close-up lesion detail (`NEEDS_CLOSEUP`, e.g., full arm, portrait, background clutter), the system shall confirm skin presence, report framing/detail telemetry, halt definitive diagnosis, and warn the user to upload a closer, more detailed skin photograph.
+  3. If close-up skin detail is confirmed (`CLOSE_UP_DETAILED`), the engine shall evaluate healthy vs. pathological status (`LaurianeMD/vit-skin-disease`) and fungal subtype probabilities (`alxfgh/dinov2-base-finetuned-dermnet-lr3-5-0.05wd-csr`), deriving:
+     - Primary State: `HEALTHY` vs `INFECTED`.
+     - Infection Subtype: *Tinea Corporis*, *Tinea Pedis*, *Tinea Cruris*, *Cutaneous Candidiasis*, or *Tinea Versicolor*.
+     - Confidence Score: Top-1 probability (0.00% to 100.00%) and complete distribution across all 6 candidate classes.
+* **`F3.AC5`:** In the event of model initialization failure or offline network isolation without cached transformer checkpoints, the engine shall gracefully fall back to local cached weights (`SkinFungalClassifierNet`) with an explicit diagnostics indicator.
 
 ### Feature 4: Clinical Diagnostic Results & Confidence Visualization (Home View)
 * **`F4.AC1`:** The home page shall feature an interactive "Diagnose" action button that is disabled until an image is loaded, transitioning to a loading spinner during inference.
-* **`F4.AC2`:** The diagnostic result card shall prominently render the primary diagnostic verdict using unambiguous color tokens: Emerald (`#059669`) for `Healthy`, and Muted Crimson/Amber (`#d97706` / `#dc2626`) for `Infected`.
-* **`F4.AC3`:** If infected, the specific fungal subtype name shall be clearly presented alongside a concise clinical summary and recommended next steps (e.g., consult a licensed dermatologist).
-* **`F4.AC4`:** The card shall include a "View Probability Breakdown" disclosure button that expands an animated horizontal bar chart visualizing calibrated probabilities for all evaluated classes.
+* **`F4.AC2`:** The diagnostic result card shall prominently render skin presence & framing detail status (`skin_analysis`) alongside the primary diagnostic verdict using unambiguous color tokens: Emerald (`#059669`) for `HEALTHY`, Amber/Crimson (`#d97706` / `#dc2626`) for `INFECTED` or `NON_SKIN` rejection, and Sky/Amber guidance for `NEEDS_CLOSEUP` low-detail warnings.
+* **`F4.AC3`:** If infected, the specific fungal subtype name shall be clearly presented alongside a concise clinical summary and a structured **Recommended Cure Plan** covering topical ointments, physician-supervised oral pills, supportive home remedies & hygiene, expected total duration, and an ordered step-by-step treatment sequence.
+* **`F4.AC4`:** When a diagnosis is executed (`HEALTHY` or `INFECTED`), the card shall include a "View Probability Breakdown" disclosure button that expands an animated horizontal bar chart visualizing calibrated probabilities for all 6 evaluated classes.
 
 ### Feature 5: User Settings Management (Profile, Security, Appearance)
 * **`F5.AC1`:** The Profile tab shall display the logged-in user's email, account creation date, and total number of diagnoses completed during the session or lifetime.

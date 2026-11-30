@@ -13,6 +13,8 @@ services:
       - SECRET_KEY=docker_runtime_secret_key_8b9f4a1c2d3e
       - DATABASE_URL=sqlite+aiosqlite:///./data/skin_fungal.sqlite3
       - FORCE_CPU=false
+      - HF_HOME=/app/models/weights/hf_cache
+      - HF_HUB_DISABLE_XET=1
       - CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]
     volumes:
       - skin_fungal_data:/app/data

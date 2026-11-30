@@ -118,6 +118,30 @@ async def test_inference_engine_diagram_with_pink_tones_rejected() -> None:
 
 
 @pytest.mark.asyncio
+async def test_inference_engine_pixel_art_game_ui_rejected() -> None:
+    """Verifies blocky video-game / pixel-art UI screenshots are rejected as NON_SKIN."""
+    engine = get_inference_engine()
+    img = Image.new("RGB", (480, 320), color=(32, 36, 42))
+    draw = ImageDraw.Draw(img)
+    # Tan/brown blocky sprite inside dark frame + bottom taskbar HUD
+    draw.rectangle([80, 40, 400, 260], fill=(18, 18, 22), outline=(140, 110, 65), width=10)
+    draw.rectangle([210, 110, 270, 240], fill=(195, 145, 115))
+    draw.rectangle([0, 285, 480, 320], fill=(22, 24, 30))
+    for x in range(120, 360, 28):
+        draw.rectangle([x, 290, x + 20, 312], fill=(70, 130, 200))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+
+    tensor, pil_im, _ = process_image_full(buf.getvalue())
+    result = engine.predict(tensor, pil_image=pil_im)
+
+    assert result.verdict == "NON_SKIN"
+    assert result.diagnosis_performed is False
+    assert result.skin_analysis.skin_detected is False
+    assert result.cure_plan is None
+
+
+@pytest.mark.asyncio
 async def test_inference_engine_textured_healthy_transformer_path() -> None:
     """Verifies shaded healthy skin traverses TinyCLIP + ViT transformer pipeline."""
     engine = get_inference_engine()

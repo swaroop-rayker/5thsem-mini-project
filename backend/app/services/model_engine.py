@@ -52,11 +52,11 @@ _SKIN_CLOSEUP_PROTOS = [
     "a close-up clinical photo of skin on a foot, palm, arm, neck, or torso",
 ]
 _SKIN_DISTANT_PROTOS = [
-    "a wide photo of a person showing their whole arm, leg, or body with room background",
-    "a distant photo of an exposed arm, hand, or person wearing clothes",
-    "a full portrait or selfie of a person face and shoulders in a room",
+    "a real photograph of a human arm, forearm, hand, or leg showing bare skin",
+    "a real photograph of a person showing exposed skin on their body or face",
 ]
 _NON_SKIN_PROTOS = [
+    "a video game screenshot, 3D game world, pixel art, or computer desktop screen",
     (
         "a scientific diagram, biology chart, medical illustration, "
         "or infographic with labels and arrows"
@@ -496,7 +496,7 @@ class ModelInferenceEngine:
         is_non_skin = (
             p_non >= 0.46
             or s_non > max_skin_sim + 0.012
-            or max_skin_sim < 0.17
+            or max_skin_sim < 0.145
             or (spatial.skin_coverage < 0.08 and spatial.center_skin_coverage < 0.08)
             or (spatial.white_fraction >= 0.45 and spatial.skin_coverage < 0.22 and s_close < 0.25)
         )

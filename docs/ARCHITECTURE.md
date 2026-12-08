@@ -51,7 +51,8 @@ graph TD
 * **Responsibilities:**
   * File selection dropzone with instant client-side format/size validation.
   * Synchronous inference trigger and visual feedback (progress indicators).
-  * Medical result presentation with binary verdict badges, fungal infection categorization, and animated probability distribution bars.
+  * Medical result presentation with verdict badges (`HEALTHY`, `INFECTED`, `NON_FUNGAL`, `NON_SKIN`, `NEEDS_CLOSEUP`), fungal infection categorization, and animated probability distribution bars.
+  * Cure-plan provenance: a live MedlinePlus condition summary, official MedlinePlus drug-page links, and patient-note highlights.
   * Settings view for password changes, profile overview, and theme toggling (Dark, Light, Clinical Contrast).
 
 ### 2.2 API Application Gateway (Backend)
@@ -74,6 +75,12 @@ graph TD
   * Stage 1 Gate: Detecting whether human skin is present and assessing framing detail (`NON_SKIN` vs. `NEEDS_CLOSEUP` vs. `CLOSE_UP_DETAILED`) via `TinyCLIP-ViT-40M-32` zero-shot prototypes fused with Fitzpatrick-inclusive dermal chrominance masks.
   * Stage 2 Screening: Differentiating healthy skin from active dermatological lesions using `LaurianeMD/vit-skin-disease`.
   * Stage 3 Fungal Subtyping & Cure Plan: Mapping 91-class `DINOv2-DermNet` predictions into the 6 canonical fungal/healthy categories, computing calibrated Softmax probabilities, and attaching structured clinical cure plans for confirmed fungal infections.
+  * Safeguards:
+    * a TinyCLIP veto stops flat graphics from using the calibration-sample shortcut;
+    * a TinyCLIP zero-shot **body-site prior** applies at ≥ 80% confidence;
+    * a **non-fungal veto** applies when DINOv2 is ≥ 50% sure of a specific non-fungal condition;
+    * abnormal lesions without fungal evidence are reported as **`NON_FUNGAL`**, with no cure plan.
+  * Enrichment (outside the model): `services/medlineplus.py` adds the live condition summary (ICD-10) and drug-page links (RxNorm), with a 7-day cache, a 10-minute negative cache and concurrent lookups. `services/patient_notes.py` maps notes to existing plan lines.
   * Offline Resilience: Falling back transparently to `SkinFungalClassifierNet` (MobileNetV3 + Optical Biomarkers) if HuggingFace checkpoints are absent offline.
   * Automatic hardware dispatch to NVIDIA RTX 4050 (`cuda:0`) with transparent fallback to AMD CPU (`cpu`).
 

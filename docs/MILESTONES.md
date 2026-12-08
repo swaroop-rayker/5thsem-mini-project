@@ -80,10 +80,10 @@
 
 ---
 
-## Milestone M5: Personalised Guidance, Verified Accounts & Capture Quality (Planned)
-* **Scope:** Four planned enhancements after the public Tailscale Funnel release.
+## Milestone M5: Personalised Guidance, Verified Accounts & Capture Quality (Implemented)
+* **Scope:** Four enhancements after the public Tailscale Funnel release.
 * **Size Estimate:** Medium (4–6 days)
-* **Status:** Implemented on branch `feat/m5-guidance-verification-quality`. Live email delivery is waiting on the Brevo API key and verified sender in `.env`; until then the no-email fallback is active.
+* **Status:** Implemented and merged into `master`. The Brevo API key and sender are now configured in `.env` (the backend reports email delivery enabled), but a real email has not yet been confirmed end to end.
 * **Features:**
   1. **Live, authoritative cure-plan information.** Fetch condition details from the U.S. National Library of Medicine's **MedlinePlus Connect** web service (free, no API key, maintained by NIH/NLM). It is queried by ICD-10-CM code: B35.4 tinea corporis, B35.3 tinea pedis, B35.6 tinea cruris, B37.2 cutaneous candidiasis, B36.0 pityriasis versicolor. Show the returned summary with its source link and the date it was retrieved. Cache responses for 7 days and fall back to the curated registry in `cure_plans.py` when offline. Drug and dosing lines stay curated and marked "physician only", because MedlinePlus is patient education, not a prescribing source.
   2. **Patient-specific notes on the cure plan.** An optional form (pregnant or breastfeeding, liver disease, diabetes, child under 12, other medication) that highlights the matching contraindication warnings. It stays rule-based, so no free-form medical advice is generated.
@@ -96,3 +96,22 @@
   - [ ] Brevo API key and verified sender added to `.env` on the host, then one real email checked end to end.
   - [x] Client and server image-quality gate with tests (`utils/imageQuality.ts`, `tests/test_image_quality.py`).
   - [x] README, SPEC (F7), API and VIVA guide (Q13–Q16) updated.
+
+---
+
+## Post-M5 Hardening (2026-12-08)
+* **Scope:** Fixes and small features from live testing on the public site.
+* **Status:** Done, merged into `master` (`52fc0b7`).
+* **Done Checklist:**
+  - [x] `NON_FUNGAL` verdict: abnormal lesions without fungal evidence get no fungal label or cure plan (ERR-0007).
+  - [x] Body-site plausibility prior and DINOv2 non-fungal veto (ERR-0007).
+  - [x] TinyCLIP veto on the flat-sample shortcut, so logos and drawings are rejected (ERR-0008).
+  - [x] Official MedlinePlus drug-page links by RxNorm code, plus a "curated by the project team" provenance note.
+  - [x] "Run screening anyway" for every photo-quality warning, disclosed on the result.
+  - [x] "Clear all" for the audit log (`DELETE /api/v1/diagnose/history`).
+  - [x] Show/hide toggle on every password field.
+  - [x] Tests: 113 passing; ruff, mypy and tsc clean.
+* **Open:**
+  - [ ] Replace the synthetic sample images with real photographs, then remove the flat-sample shortcut.
+  - [ ] Confirm one real Brevo email end to end.
+  - [ ] Bring `VTU_PROJECT_REPORT.md` in line (left for the author to edit by hand).

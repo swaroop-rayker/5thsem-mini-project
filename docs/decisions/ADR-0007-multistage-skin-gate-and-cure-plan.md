@@ -55,3 +55,17 @@ Adopt a **Three-Stage Pretrained Vision-Language & Dermatology Transformer Pipel
   * Delivers actionable, structured cure plans (`remedies`, `pills`, `ointments`, `duration`, `sequence`) directly in the diagnostic workspace.
 * **Negative:**
   * Local HuggingFace model cache increases footprint (~1.0 GB across the three pretrained checkpoints when cached in `models/weights/hf_cache`), mitigated by Docker named volume persistence (`model_weights`) and offline `SkinFungalClassifierNet` fallback.
+
+---
+
+## 5. Amendments (2026-12-08)
+Two field failures showed that a hand-tuned fallback could override the pretrained models:
+1. **Flat graphics bypassed the gate.** A flat orange logo matched the "synthetic calibration sample" shortcut (87% skin-coloured, 93% flat pixels), which skipped TinyCLIP entirely and was then diagnosed as Tinea Pedis. **Decision:** TinyCLIP vetoes that shortcut (skin similarity < 0.145 or non-skin lead ≥ 0.10 means `NON_SKIN`). See ERRORS ERR-0008.
+2. **Colour heuristics overrode the transformers.** A chest rash that DINOv2 rated 89% bullous pemphigoid was reported as Tinea Pedis with a cure plan. **Decisions:**
+   * a TinyCLIP **body-site prior** for location-defined subtypes;
+   * a **DINOv2 non-fungal veto** on the colour fallback;
+   * a fifth verdict, **`NON_FUNGAL`**, so abnormal-but-not-fungal lesions are never labelled as an infection or given an antifungal plan.
+
+   See ERRORS ERR-0007.
+
+**Consequence:** The pretrained models' evidence now takes precedence. The colour heuristics may only break ties when the models are uncertain, not contradict them. Remaining risk: the synthetic-sample shortcut still exists so the bundled samples keep working; replacing them with real photographs would let it be removed.

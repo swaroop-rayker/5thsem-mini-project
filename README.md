@@ -2,7 +2,7 @@
 
 5th Semester B.Tech Computer Science & Engineering Mini-Project (VTU).
 
-Local-first clinical screening web application that validates skin photographs through a three-stage computer vision pipeline and outputs diagnostic verdicts (`HEALTHY`, `INFECTED`, `NON_SKIN`, or `NEEDS_CLOSEUP`), calibrated six-class probability distributions, and structured clinical cure plans.
+Local-first clinical screening web application that validates skin photographs through a three-stage computer vision pipeline and outputs diagnostic verdicts (`HEALTHY`, `INFECTED`, `NON_FUNGAL`, `NON_SKIN`, or `NEEDS_CLOSEUP`), calibrated six-class probability distributions, and structured clinical cure plans.
 
 ---
 
@@ -20,7 +20,13 @@ Local-first clinical screening web application that validates skin photographs t
 * **Live condition summaries (M5):** Each plan adds an attributed patient-education summary from the U.S. National Library of Medicine's **MedlinePlus Connect** (by ICD-10 code, cached 7 days, offline fallback to the curated plan). Doses stay curated.
 * **Patient notes (M5):** Optional ticks (pregnant/breastfeeding, liver disease, diabetes, child under 12, other medication) highlight the plan's existing warnings that apply; nothing new is generated.
 * **Verified accounts (M5):** DNS-checked emails at sign-up. With a Brevo key configured, a mailbox confirmation link is required and reset links arrive by email (see *Email delivery* below).
-* **Capture-quality gate (M5):** The browser and server both reject photos that are too small, dark, washed out or blurry (variance of the Laplacian), with retake hints.
+* **Inference safeguards:**
+  * A `NON_FUNGAL` verdict for abnormal lesions without convincing fungal evidence: no fungal label, no antifungal plan, and a dermatologist recommended.
+  * A body-site check, so foot-only Tinea Pedis can't be reported on a chest photo.
+  * A TinyCLIP veto, so flat logos and drawings can't pass as skin.
+* **Drug information links:** Every medicine in a cure plan links to its official MedlinePlus drug page (looked up live by RxNorm code). Doses and schedules are curated by the project team, and the UI says so.
+* **Audit log & accounts:** "Clear all" for your own screening history (with confirmation); show/hide toggle on every password field.
+* **Capture-quality gate (M5):** The browser and server both reject photos that are too small, dark, washed out or blurry (variance of the Laplacian), with retake hints. "Run screening anyway" lets the user proceed knowingly, and the result discloses the overridden warnings.
 * **Backend:** FastAPI, PyTorch, HuggingFace Transformers, SQLAlchemy 2.0 Async (`sqlite+aiosqlite` in WAL mode), Argon2id, PyJWT.
 * **Frontend:** React 18, TypeScript (strict), Vite, Tailwind CSS with Clinical Daylight and Dermatoscope Dark themes (`docs/DESIGN.md`).
 

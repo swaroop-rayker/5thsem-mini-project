@@ -73,20 +73,25 @@
   1. If no human skin is detected (`NON_SKIN`, e.g., animal, object, landscape, blank frame), diagnostic classification shall halt immediately (`diagnosis_performed = false`) and warn the user to upload a skin photograph.
   2. If partial/distant skin exposure is detected without close-up lesion detail (`NEEDS_CLOSEUP`, e.g., full arm, portrait, background clutter), the system shall confirm skin presence, report framing/detail telemetry, halt definitive diagnosis, and warn the user to upload a closer, more detailed skin photograph.
   3. If close-up skin detail is confirmed (`CLOSE_UP_DETAILED`), the engine shall evaluate healthy vs. pathological status (`LaurianeMD/vit-skin-disease`) and fungal subtype probabilities (`alxfgh/dinov2-base-finetuned-dermnet-lr3-5-0.05wd-csr`), deriving:
-     - Primary State: `HEALTHY` vs `INFECTED`.
+     - Primary State: `HEALTHY`, `INFECTED`, or `NON_FUNGAL` when the lesion is abnormal but neither model finds convincing fungal evidence (no fungal subtype or cure plan is shown).
      - Infection Subtype: *Tinea Corporis*, *Tinea Pedis*, *Tinea Cruris*, *Cutaneous Candidiasis*, or *Tinea Versicolor*.
      - Confidence Score: Top-1 probability (0.00% to 100.00%) and complete distribution across all 6 candidate classes.
+* **`F3.AC4b` (Inference safeguards):**
+  1. A flat, skin-coloured graphic (logo, poster, drawing) shall not bypass the TinyCLIP non-skin check through the calibration-sample shortcut. It is rejected as `NON_SKIN` when the best skin similarity is below 0.145 or a non-skin prompt leads by at least 0.10.
+  2. When TinyCLIP identifies the body site with ≥ 80% confidence, location-defined subtypes that cannot occur there shall be down-weighted (Tinea Pedis off the foot or hand; Tinea Cruris on the foot, hand or face) and disclosed in `body_site` / `site_adjusted_subtypes`.
+  3. When DINOv2 is ≥ 50% confident of a specific non-fungal condition, colour-heuristic fallbacks shall not produce a fungal verdict or cure plan.
 * **`F3.AC5`:** In the event of model initialization failure or offline network isolation without cached transformer checkpoints, the engine shall gracefully fall back to local cached weights (`SkinFungalClassifierNet`) with an explicit diagnostics indicator.
 
 ### Feature 4: Clinical Diagnostic Results & Confidence Visualization (Home View)
 * **`F4.AC1`:** The home page shall feature an interactive "Diagnose" action button that is disabled until an image is loaded, transitioning to a loading spinner during inference.
 * **`F4.AC2`:** The diagnostic result card shall prominently render skin presence & framing detail status (`skin_analysis`) alongside the primary diagnostic verdict using unambiguous color tokens: Emerald (`#059669`) for `HEALTHY`, Amber/Crimson (`#d97706` / `#dc2626`) for `INFECTED` or `NON_SKIN` rejection, and Sky/Amber guidance for `NEEDS_CLOSEUP` low-detail warnings. An abnormal lesion without convincing fungal evidence shall be reported as `NON_FUNGAL` (amber). It shall show no fungal subtype headline and no cure plan, shall name the closer non-fungal match when known, and shall advise seeing a dermatologist instead of starting antifungals.
 * **`F4.AC3`:** If infected, the specific fungal subtype name shall be clearly presented alongside a concise clinical summary and a structured **Recommended Cure Plan** covering topical ointments, physician-supervised oral pills, supportive home remedies & hygiene, expected total duration, and an ordered step-by-step treatment sequence.
-* **`F4.AC4`:** When a diagnosis is executed (`HEALTHY` or `INFECTED`), the card shall include a "View Probability Breakdown" disclosure button that expands an animated horizontal bar chart visualizing calibrated probabilities for all 6 evaluated classes.
+* **`F4.AC4`:** When a diagnosis is executed (`HEALTHY`, `INFECTED` or `NON_FUNGAL`; for `NON_FUNGAL` the bars are labelled reference only), the card shall include a "View Probability Breakdown" disclosure button that expands an animated horizontal bar chart visualizing calibrated probabilities for all 6 evaluated classes.
 
 ### Feature 5: User Settings Management (Profile, Security, Appearance)
 * **`F5.AC1`:** The Profile tab shall display the logged-in user's email, account creation date, and total number of diagnoses completed during the session or lifetime.
-* **`F5.AC2`:** The Security tab shall provide an authenticated password change interface requiring the current password and the new password.
+* **`F5.AC2`:** The Security tab shall provide an authenticated password change interface requiring the current password and the new password. Every password field in the app shall offer a show/hide toggle.
+* **`F5.AC4`:** The Audit Log shall offer a "Clear all" action that, after explicit confirmation, permanently deletes the signed-in user's own diagnosis records (`DELETE /api/v1/diagnose/history`).
 * **`F5.AC3`:** The Appearance tab shall provide a theme selector supporting:
   1. `Dark Mode` (Deep slate background `#0f172a`, muted clinical borders).
   2. `Light Mode` (Crisp clean white `#ffffff` with slate contrast).

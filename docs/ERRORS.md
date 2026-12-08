@@ -96,3 +96,40 @@ Each entry must document:
   3. **Structured Cure Plan Engine:** Attaches evidence-based ointments, physician-supervised oral pills, remedies/hygiene, duration, and treatment sequence for every confirmed fungal diagnosis.
 * **Verification:** Empirical evaluation across real DermNet fungal lesions, healthy skin crops, distant hand/arm photos, non-skin objects (dogs, food, leaves, blank frames), and `pytest` integration tests.
 
+
+---
+
+### ERR-0006: Site Unreachable From the Internet (ISP CGNAT)
+* **Date & Phase:** 2026-12-08, Post-M4 deployment
+* **Symptom:** `https://5thsem-mini-project.duckdns.org` timed out from outside the LAN, so Caddy could never obtain a certificate. Every Let's Encrypt HTTP-01 and TLS-ALPN-01 attempt failed with `106.219.127.222: Timeout during connect (likely firewall problem)`.
+* **Root Cause:** The home broadband (Airtel) uses carrier-grade NAT. A traceroute to the "public" IP showed the router *forwarding* packets for it (TTL-exceeded at hop 1) instead of owning it, so no router port-forward could ever work. The host firewall (Norton 360, which owns Windows Firewall's filtering categories) was a secondary factor.
+* **Resolution / Fix:** Published through an outbound **Tailscale Funnel** to a plain-HTTP Caddy (`Caddyfile.tunnel`, `caddy-tunnel` bound to `127.0.0.1:8080`). TLS terminates on the PC and no inbound ports are opened. The DuckDNS profile is kept for a future public IPv4. See README §2.
+* **Verification:** The page, `/api/v1/health` and `/docs` returned `200` with a valid certificate when reached through Tailscale's public relays, from mobile data as well as the LAN.
+
+---
+
+### ERR-0007: Chest Rash Diagnosed as "Tinea Pedis" (Athlete's Foot)
+* **Date & Phase:** 2026-12-08, Post-M5 hardening
+* **Symptom:** A chest photograph of widespread scaly plaques returned `INFECTED — Tinea Pedis 56.6%` with a Tinea Pedis cure plan. Tinea Pedis occurs only on the feet.
+* **Root Cause:** The models did not see a fungal infection: DINOv2 rated the image 89% bullous pemphigoid, with fungal mass 0.2%. A hand-tuned colour-heuristic fallback (`_extract_biomarkers`) was nevertheless allowed to override them, force a "strong fungal" signal and pick the subtype. Nothing checked body location, although TinyCLIP identified the trunk at 99.9%.
+* **Resolution / Fix:** (1) **Body-site prior:** TinyCLIP zero-shot site detection, applied only at ≥ 80% confidence, down-weights Tinea Pedis off the foot/hand and Tinea Cruris on the foot/hand/face. (2) **Non-fungal veto:** if DINOv2 is ≥ 50% sure of a specific non-fungal condition, the colour heuristic cannot force a fungal verdict. (3) A new **`NON_FUNGAL` verdict** for abnormal lesions without convincing fungal evidence: no fungal headline, no cure plan, the closer match named, and a dermatologist recommended.
+* **Verification:** The same photo now returns `NON_FUNGAL`, closer to Bullous Pemphigoid, with site chest/back/abdomen and Tinea Pedis at 1.2%. The fungal sample images are unchanged. Tests: `test_body_site.py`, `test_non_fungal_verdict.py`.
+
+---
+
+### ERR-0008: Game Logo Diagnosed as a Fungal Infection
+* **Date & Phase:** 2026-12-08, Post-M5 hardening
+* **Symptom:** A flat orange-and-black game logo returned `INFECTED — Tinea Pedis 59%`.
+* **Root Cause:** The YCbCr skin mask counted the orange as 87% skin, and 93% of pixels were flat-shaded. Together these matched `SpatialMetrics.is_synthetic_skin_sample`, a shortcut for the synthetic calibration images that routed straight to the colour-heuristic fallback and **skipped TinyCLIP's "logo / drawing" check**.
+* **Resolution / Fix:** TinyCLIP now vetoes that shortcut (`_clip_says_not_skin`): it rejects the image as `NON_SKIN` if the best skin similarity is below 0.145 or a non-skin prompt leads by at least 0.10. Calibrated values: synthetic samples 0.19–0.23, the logo 0.104, a real chest photo 0.347.
+* **Verification:** The logo returns `NON_SKIN` ("looks like a logo, drawing or graphic"). `test_graphic_rejection.py` draws a similar generic logo and asserts rejection; with the veto disabled, the same image returns `INFECTED`.
+* **Known limitation:** The shortcut remains for the synthetic samples. Replacing them with real photographs would allow removing it.
+
+---
+
+### ERR-0009: Host Python Cannot Reach HTTPS APIs (`CERTIFICATE_VERIFY_FAILED`)
+* **Date & Phase:** 2026-12-08, development tooling
+* **Symptom:** Scripts run with the host's Python failed with `[SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer certificate` when calling MedlinePlus, while the same code inside the backend container worked.
+* **Root Cause:** Norton 360's web protection intercepts HTTPS and re-signs it with its own root certificate. Windows trusts that certificate, but Python's bundled `certifi` store does not.
+* **Resolution / Fix:** No application change was needed; the deployed backend runs in Docker, outside Norton's interception. For host scripts, either run the check inside the container (`docker exec skin_fungal_backend …`) or point `SSL_CERT_FILE` to a bundle that includes Norton's root certificate.
+* **Verification:** MedlinePlus condition and drug lookups succeed from the container, as checked through the live Funnel URL.

@@ -112,6 +112,10 @@ Designed for low-light clinical reading rooms; uses neutral matte obsidian rathe
 3. **Verdict Banner:**
    * Left: Unambiguous status badge + crisp disease or warning title.
    * Right: Large `tabular-nums` confidence score (when diagnosed) or detail score (when gated).
+   * **`NON_FUNGAL` state (amber):** title *"Not a Convincing Fungal Infection"*, with *"Pattern is closer to {condition}. See a dermatologist; don't start antifungal treatment on this result."* underneath. The right side reads **Fungal Evidence: LOW** instead of a percentage, and there is no cure-plan tab.
+   * **Disclosure strips** under the header, shown only when they apply:
+     * *Body site:* "chest / back / abdomen. Tinea Pedis was down-weighted because it does not occur there."
+     * *Photo warnings overridden:* "Screened despite photo warnings: washed out…".
 4. **Gate Rejection / Recapture States (`NON_SKIN` & `NEEDS_CLOSEUP`):**
    * Clear explanation of why fungal diagnosis was halted (`NON_SKIN`) or paused (`NEEDS_CLOSEUP`).
    * Visual 3-point framing correction checklist so the user knows immediately how to retake or pick the right skin photo.
@@ -129,15 +133,25 @@ Designed for low-light clinical reading rooms; uses neutral matte obsidian rathe
          * `Oral Pills` (with amber `Physician / Rx Required` badge)
        * `Supportive Remedies & Hygiene` checklist (including explicit warning against OTC topical steroids).
        * Clinical disclaimer footer.
+       * **Provenance (M5 and later):**
+         * An attributed *"About this condition"* box (live MedlinePlus summary, source link, retrieval date).
+         * A plain note that medicines, doses and schedules are **curated by the project team**.
+         * Under each medication box, an *"Official drug information · MedlinePlus"* row of links (e.g. *Clotrimazole Topical ↗*).
+       * **Patient-notes highlights:** amber banner listing ticked notes with match counts; matching plan lines are ringed in amber and tagged (e.g. `⚠ LIVER DISEASE`).
    * **Compact Telemetry Footer:** Single `11px` mono strip (`Forward Pass: 184 ms · Device: AMD Ryzen Host CPU · Model: tinyclip-vit-dinov2-derm-v2.0`).
 
 ### 4.3 Audit Log, Settings & Authentication Views
 * **Audit Log View / Drawer:** Clean tabular clinical ledger (`Timestamp`, `Classification`, `Verdict`, `Confidence %`) with refresh trigger.
+  * `NON_FUNGAL` rows read *"Non-fungal lesion (see a dermatologist)"* with `—` instead of a confidence.
+  * A red **Clear all** action (shown only when records exist) opens an inline confirmation strip: *"Delete all N records permanently? This can't be undone."* with **Delete all** / **Cancel**.
+* **Upload Dropzone (capture quality):** after a photo is chosen, an amber *"Please retake this photo"* box lists each failed check (too small, too dark, washed out, blurry) with a specific hint. The main **Run Clinical Screening** button stays held, and a secondary **Run screening anyway** button lets the user proceed knowingly. Below the dropzone, an optional **Patient Notes** checkbox panel.
 * **Workspace Settings:**
   * `Clinical Profile` summary grid (`Email`, `Name`, `Completed Screenings`).
   * `Appearance` visual swatch cards showing live mini-wireframe previews for **Clinical Daylight** and **Dermatoscope Dark**.
   * `Security` password update form (`Argon2id` indicator).
 * **Authentication Modal:** Crisp framed modal with segmented mode tabs (`Sign In` | `Create Account` | `Recover Password`), accessible contrast across both themes, an inline `dev_reset_token` banner shown only in development builds, client-side password-policy feedback, and an "I already have a reset token" link for production, where the token comes from the server log.
+  * Every password field (sign-in, register, reset, and the Settings change form) has an **eye button** to show or hide the text. It starts hidden, and autocorrect and spell-check are off while shown.
+  * With email delivery configured: after sign-up, a "we emailed a confirmation link" message and a **Resend confirmation email** action. Emailed `/?verify=` and `/?reset=` links are handled on load, and the token is removed from the address bar.
 
 ---
 

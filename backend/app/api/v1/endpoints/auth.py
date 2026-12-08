@@ -3,14 +3,25 @@
 import logging
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db_session
+from app.core.email_checks import email_undeliverable_reason
 from app.core.envelopes import ResponseEnvelope
 from app.core.exceptions import AuthenticationError, ValidationAppError
+from app.core.password_policy import password_problems
+from app.core.rate_limit import (
+    FORGOT_PER_EMAIL,
+    FORGOT_PER_IP,
+    LOGIN_FAILURES_PER_EMAIL,
+    LOGIN_PER_IP,
+    REGISTER_PER_IP,
+    auth_limiter,
+    client_ip,
+)
 from app.core.security import (
     create_access_token,
     generate_reset_token,
@@ -47,10 +58,21 @@ router = APIRouter()
 )
 async def register(
     payload: UserRegisterRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db_session),
 ) -> ResponseEnvelope[AuthResponseData]:
     """Registers a new user and returns JWT token."""
+    auth_limiter.hit(f"register:ip:{client_ip(request)}", *REGISTER_PER_IP)
     normalized_email = payload.email.lower().strip()
+
+    if settings.EMAIL_DNS_CHECK:
+        reason = await email_undeliverable_reason(normalized_email)
+        if reason:
+            raise ValidationAppError(
+                message=f"This email address cannot receive mail: {reason}",
+                code="AUTH_EMAIL_UNDELIVERABLE",
+                details={"email": normalized_email},
+            )
 
     stmt = select(User).where(User.email == normalized_email)
     existing_user = (await db.execute(stmt)).scalar_one_or_none()
@@ -100,19 +122,28 @@ async def register(
 )
 async def login(
     payload: UserLoginRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db_session),
 ) -> ResponseEnvelope[AuthResponseData]:
     """Authenticates user credentials and issues session token."""
     normalized_email = payload.email.lower().strip()
+    failures_key = f"login:fail:{normalized_email}"
+
+    auth_limiter.hit(f"login:ip:{client_ip(request)}", *LOGIN_PER_IP)
+    # Locked accounts are refused before the password is even checked.
+    auth_limiter.check(failures_key, *LOGIN_FAILURES_PER_EMAIL)
 
     stmt = select(User).where(User.email == normalized_email)
     user = (await db.execute(stmt)).scalar_one_or_none()
 
     if not user or not verify_password(payload.password, user.password_hash):
+        auth_limiter.record(failures_key, LOGIN_FAILURES_PER_EMAIL[1])
         raise AuthenticationError(
             message="Invalid email or password provided.",
             code="AUTH_INVALID_CREDENTIALS",
         )
+
+    auth_limiter.clear(failures_key)
 
     if not user.is_active:
         raise AuthenticationError(
@@ -142,17 +173,19 @@ async def login(
     response_model=ResponseEnvelope[ForgotPasswordResponseData],
     summary="Initiate Password Reset",
     description=(
-        "Issues a time-limited password reset token logged to console "
-        "for localhost testing per F1.AC4."
+        "Issues a time-limited password reset token logged to the server console per F1.AC4. "
+        "The token is returned in the response only when ENVIRONMENT=development."
     ),
 )
 async def forgot_password(
     payload: ForgotPasswordRequest,
-    response: Response,
+    request: Request,
     db: AsyncSession = Depends(get_db_session),
 ) -> ResponseEnvelope[ForgotPasswordResponseData]:
-    """Generates password recovery token and logs link for local execution."""
+    """Generates password recovery token and logs the link to the server console."""
     normalized_email = payload.email.lower().strip()
+    auth_limiter.hit(f"forgot:ip:{client_ip(request)}", *FORGOT_PER_IP)
+    auth_limiter.hit(f"forgot:email:{normalized_email}", *FORGOT_PER_EMAIL)
     stmt = select(User).where(User.email == normalized_email)
     user = (await db.execute(stmt)).scalar_one_or_none()
 
@@ -171,11 +204,14 @@ async def forgot_password(
         db.add(reset_record)
         await db.flush()
 
-        dev_token = raw_token
-        reset_url = f"http://localhost:3000/reset-password?token={raw_token}"
+        # Only the server operator sees this (docker logs). It stands in for an email
+        # until a mail provider is configured.
         print(f"\n[PASSWORD RESET DISPATCH] User: {user.email}")
-        print(f"[PASSWORD RESET LINK]: {reset_url}\n")
-        response.headers["X-Dev-Reset-Token"] = raw_token
+        print(f"[PASSWORD RESET TOKEN]: {raw_token}\n")
+        if settings.is_development:
+            # Never expose the token to the caller outside development: anyone could
+            # otherwise reset any account by knowing its email address.
+            dev_token = raw_token
 
     data = ForgotPasswordResponseData(
         message="If an account exists with this email, a password reset link has been dispatched.",
@@ -227,6 +263,10 @@ async def reset_password(
             message="User account associated with this token was not found.",
             code="RESET_USER_NOT_FOUND",
         )
+
+    problems = password_problems(payload.new_password, email=user.email)
+    if problems:
+        raise ValidationAppError(message=problems[0], code="AUTH_WEAK_PASSWORD")
 
     user.password_hash = hash_password(payload.new_password)
     token_record.consumed_at = datetime.now(UTC)

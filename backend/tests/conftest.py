@@ -6,8 +6,17 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.core.config import get_settings
 from app.core.database import Base, get_db_session
+from app.core.rate_limit import auth_limiter
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def isolate_auth_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fresh rate-limit counters per test; no real DNS lookups unless a test opts in."""
+    auth_limiter.reset()
+    monkeypatch.setattr(get_settings(), "EMAIL_DNS_CHECK", False)
 
 # Real SQLite in-memory test database with WAL emulation
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"

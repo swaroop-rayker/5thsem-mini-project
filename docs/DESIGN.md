@@ -137,7 +137,7 @@ Designed for low-light clinical reading rooms; uses neutral matte obsidian rathe
   * `Clinical Profile` summary grid (`Email`, `Name`, `Completed Screenings`).
   * `Appearance` visual swatch cards showing live mini-wireframe previews for **Clinical Daylight** and **Dermatoscope Dark**.
   * `Security` password update form (`Argon2id` indicator).
-* **Authentication Modal:** Crisp framed modal with segmented mode tabs (`Sign In` | `Create Account` | `Recover Password`), accessible contrast across both themes, and inline `dev_reset_token` banner for localhost validation.
+* **Authentication Modal:** Crisp framed modal with segmented mode tabs (`Sign In` | `Create Account` | `Recover Password`), accessible contrast across both themes, an inline `dev_reset_token` banner shown only in development builds, client-side password-policy feedback, and an "I already have a reset token" link for production, where the token comes from the server log.
 
 ---
 

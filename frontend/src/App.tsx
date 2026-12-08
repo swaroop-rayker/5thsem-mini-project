@@ -17,6 +17,7 @@ import {
   updateMyPreferences,
 } from './services/api';
 import { DiagnosticResultDTO, HealthStatusDTO, UserDTO } from './types';
+import { friendlyApiMessage, passwordProblems } from './utils/passwordPolicy';
 
 type ThemeOption = 'light' | 'dark';
 
@@ -170,6 +171,13 @@ export const App: React.FC = () => {
     e.preventDefault();
     setPwChangeError(null);
     setPwChangeSuccess(null);
+
+    const problems = passwordProblems(newPassword, currentUser?.email);
+    if (problems.length > 0) {
+      setPwChangeError(problems[0]);
+      return;
+    }
+
     setPwChangeLoading(true);
 
     try {
@@ -182,7 +190,7 @@ export const App: React.FC = () => {
       setNewPassword('');
     } catch (err) {
       if (err instanceof ApiServiceError) {
-        setPwChangeError(err.message);
+        setPwChangeError(friendlyApiMessage(err.code, err.message, err.details));
       } else {
         setPwChangeError('Failed to change password. Verify your current password.');
       }
@@ -557,7 +565,8 @@ export const App: React.FC = () => {
                           required
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="Min 8 chars, 1 uppercase, 1 digit"
+                          maxLength={128}
+                          placeholder="8+ chars, upper, lower, digit"
                           className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-sm text-ink-primary focus:outline-none focus:border-accent-primary"
                         />
                       </div>

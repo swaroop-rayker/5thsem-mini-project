@@ -13,6 +13,10 @@ The system adopts a decoupled, local-first client-server architecture designed f
 ```mermaid
 graph TD
     User["Clinical User / Student Evaluator"] -->|Browser HTTPS/HTTP :3000| WebClient["React 18 + Vite Frontend"]
+    Internet["Public Visitor"] -->|HTTPS *.ts.net| Funnel["Tailscale Funnel (TLS ends on host PC)"]
+    Funnel -->|HTTP 127.0.0.1:8080| CaddyTunnel["caddy-tunnel (plain-HTTP reverse proxy)"]
+    CaddyTunnel -->|"/"| WebClient
+    CaddyTunnel -->|"/api, /docs"| ApiGateway
     
     subgraph Containerized Application Environment
         WebClient -->|REST API :8000| ApiGateway["FastAPI Application Gateway"]

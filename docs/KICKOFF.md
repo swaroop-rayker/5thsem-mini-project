@@ -35,6 +35,7 @@ This project delivers an automated, local-first computer vision web application 
 4. **DevOps & Self-Hosting:**
    - Fully containerized via Docker and Docker Compose.
    - Single-command lifecycle: `docker compose up --build` and `docker compose down`.
+   - Public HTTPS access from the developer PC through Tailscale Funnel (https://5thsem-mini-project.tailbbc71a.ts.net). The home ISP uses CGNAT, so port forwarding isn't possible. See README §2.
    - Native hardware acceleration on NVIDIA RTX 4050 Laptop GPU (CUDA 12) with transparent CPU fallback on AMD Ryzen 7 7840HS.
 
 ### Out of Scope (Explicitly Excluded)

@@ -10,7 +10,8 @@ services:
     environment:
       - ENVIRONMENT=production
       - API_V1_PREFIX=/api/v1
-      - SECRET_KEY=docker_runtime_secret_key_8b9f4a1c2d3e
+      # JWT signing key: set it in the untracked .env file (see .env.example). Never commit it.
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is not set - copy .env.example to .env and generate one}
       - DATABASE_URL=sqlite+aiosqlite:///./data/skin_fungal.sqlite3
       - FORCE_CPU=false
       - HF_HOME=/app/models/weights/hf_cache
@@ -53,6 +54,23 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+
+  # Plain-HTTP Caddy for use behind Tailscale Funnel (needed because the ISP uses CGNAT).
+  # Run: docker compose --profile tunnel up -d caddy-tunnel ; tailscale funnel --bg 8080
+  caddy-tunnel:
+    image: caddy:2-alpine
+    container_name: skin_fungal_caddy_tunnel
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
     depends_on:
       backend:
         condition: service_healthy

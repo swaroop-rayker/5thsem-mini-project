@@ -60,10 +60,14 @@ All error responses from HTTP 400 through 500 conform strictly to:
 ```json
 {
   "email": "clinician@hospital.org",
-  "password": "SecurePassword123",
+  "password": "Tr1cky-Lantern-Moss",
   "full_name": "Dr. Sarah Rao"
 }
 ```
+* **Validation:**
+  * `email`: must be syntactically valid (`422 REQUEST_VALIDATION_ERROR`), and its domain or subdomain must exist and accept mail (`422 AUTH_EMAIL_UNDELIVERABLE`; skipped if DNS is unreachable).
+  * `password`: 8–128 characters, with upper, lower and digit; not a common password; must not contain the email username (`422 REQUEST_VALIDATION_ERROR`).
+  * Rate limit: 10 registrations per hour per IP (`429 RATE_LIMITED`).
 * **Success Response (`201 Created`):**
 ```json
 {
@@ -133,7 +137,7 @@ All error responses from HTTP 400 through 500 conform strictly to:
   "metadata": { "timestamp": "2026-11-02T22:00:00Z" }
 }
 ```
-*(Note: `dev_reset_token` is included in local environment mode to facilitate zero-cost validation without external email servers).*
+*(Note: `dev_reset_token` is populated **only when `ENVIRONMENT=development`**. In production (the Docker/Funnel deployment) it is always `null`, and the token is only written to the backend console (`docker logs skin_fungal_backend`). The response is identical whether or not the account exists. Rate limits: 5 requests per 15 min per IP and 3 per 15 min per email; excess requests get `429 RATE_LIMITED`.)*
 
 ---
 

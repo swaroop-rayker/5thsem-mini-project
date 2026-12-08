@@ -1,0 +1,30 @@
+# Plain-HTTP mode for running behind a TLS-terminating tunnel (Tailscale Funnel).
+# The tunnel terminates HTTPS, so Caddy must not redirect to HTTPS or request certificates.
+{
+	auto_https off
+	# Requests arrive from tailscaled via Docker's port proxy (a private address). Trusting
+	# private ranges keeps the visitor IP in X-Forwarded-For for the backend's rate limiter.
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+:80 {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle /docs* {
+		reverse_proxy backend:8000
+	}
+
+	handle /redoc* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+}

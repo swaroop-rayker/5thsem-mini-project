@@ -108,6 +108,9 @@ Our `docker-compose.yml` orchestrates two multi-stage services:
 2. `frontend`: Node 20-alpine building the optimized Vite bundle, served through a lightweight Nginx container that also reverse-proxies `/api` requests to `:8000`.
 A single `docker compose up --build` starts both containers, and `docker compose down` stops them cleanly.
 
+**Follow-up: how is it reachable from the internet if it runs on a laptop?**  
+The home broadband uses **CGNAT**: the router has no public IPv4 of its own, so Airtel's NAT drops every unsolicited inbound connection. We proved this with a traceroute. The router *forwards* packets addressed to "our" public IP instead of answering them, and Let's Encrypt validation timed out on ports 80 and 443. Port forwarding therefore can't work. Instead, **Tailscale Funnel** keeps an *outbound* encrypted tunnel from the PC to Tailscale's relays. Visitors reach https://5thsem-mini-project.tailbbc71a.ts.net, TLS is terminated on our own PC (not by a third party, which matters for medical images), and a plain-HTTP Caddy (`caddy-tunnel`, bound to `127.0.0.1:8080`) routes `/api` to FastAPI and everything else to the Nginx frontend. No inbound ports are opened on the router or the host firewall.
+
 ---
 
 ### Q11: How does the system prevent unrelated objects or distant photos from being misdiagnosed?

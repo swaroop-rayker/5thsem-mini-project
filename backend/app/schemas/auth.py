@@ -1,8 +1,8 @@
 """Schemas for authentication, registration, and password recovery."""
 
-import re
+from pydantic import BaseModel, EmailStr, Field, ValidationInfo, field_validator
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from app.core.password_policy import MAX_PASSWORD_LENGTH, ensure_strong_password
 
 
 class UserRegisterRequest(BaseModel):
@@ -11,27 +11,25 @@ class UserRegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(
         ...,
-        min_length=8,
-        description="Minimum 8 characters, at least 1 uppercase letter and 1 digit.",
+        description=(
+            "8-128 characters with at least 1 uppercase letter, 1 lowercase letter and 1 digit. "
+            "Common passwords and passwords containing the email username are rejected."
+        ),
     )
     full_name: str | None = Field(default=None, max_length=120)
 
     @field_validator("password")
     @classmethod
-    def validate_password_strength(cls, v: str) -> str:
-        """Enforces complexity requirement: >=8 chars, >=1 uppercase, >=1 digit."""
-        if not re.search(r"[A-Z]", v):
-            raise ValueError("Password must contain at least one uppercase letter.")
-        if not re.search(r"\d", v):
-            raise ValueError("Password must contain at least one numeric digit.")
-        return v
+    def validate_password_strength(cls, v: str, info: ValidationInfo) -> str:
+        """Applies the shared password policy, including the email-username check."""
+        return ensure_strong_password(v, email=info.data.get("email"))
 
 
 class UserLoginRequest(BaseModel):
     """Payload for authenticating user credentials adhering to F1.AC3."""
 
     email: EmailStr
-    password: str
+    password: str = Field(..., max_length=MAX_PASSWORD_LENGTH)
 
 
 class TokenDTO(BaseModel):
@@ -65,7 +63,11 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ForgotPasswordResponseData(BaseModel):
-    """Response payload for password reset initiation."""
+    """Response payload for password reset initiation.
+
+    dev_reset_token is only populated when ENVIRONMENT=development; in any other
+    environment returning it would let anyone reset any account's password.
+    """
 
     message: str
     dev_reset_token: str | None = None
@@ -74,18 +76,14 @@ class ForgotPasswordResponseData(BaseModel):
 class ResetPasswordRequest(BaseModel):
     """Payload for submitting new password with reset token adhering to F1.AC5."""
 
-    token: str = Field(..., min_length=10)
-    new_password: str = Field(..., min_length=8)
+    token: str = Field(..., min_length=10, max_length=256)
+    new_password: str
 
     @field_validator("new_password")
     @classmethod
     def validate_new_password_strength(cls, v: str) -> str:
-        """Enforces complexity requirement: >=8 chars, >=1 uppercase, >=1 digit."""
-        if not re.search(r"[A-Z]", v):
-            raise ValueError("New password must contain at least one uppercase letter.")
-        if not re.search(r"\d", v):
-            raise ValueError("New password must contain at least one numeric digit.")
-        return v
+        """Applies the shared password policy (email check happens in the endpoint)."""
+        return ensure_strong_password(v)
 
 
 class MessageResponseData(BaseModel):

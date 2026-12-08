@@ -51,10 +51,11 @@
 ## 3. Detailed Functional Specifications & Acceptance Criteria
 
 ### Feature 1: User Authentication & Account Management
-* **`F1.AC1`:** The system shall allow a new user to register using an email address and a password adhering to minimum complexity (minimum 8 characters, at least 1 uppercase letter, 1 number).
+* **`F1.AC1`:** The system shall allow a new user to register using an email address and a password adhering to the password policy: 8–128 characters with at least 1 uppercase letter, 1 lowercase letter and 1 number; not a common password; not containing the email username. The email must be syntactically valid, and its domain (subdomains included) must exist in DNS and accept mail. Mailbox existence itself is not verified because no email is sent.
+* **`F1.AC1b`:** Login shall be rate-limited per client IP and locked for 15 minutes after 5 failed attempts on one account. Password recovery shall be rate-limited per IP and per email. Limited requests receive `429 RATE_LIMITED` with a `Retry-After` header.
 * **`F1.AC2`:** Passwords shall be cryptographically salted and hashed using Argon2id before persistent storage; plaintext passwords shall never be logged or stored.
 * **`F1.AC3`:** The system shall authenticate valid credentials and issue an asymmetric or symmetric HS256 JWT access token with an expiration time of 60 minutes.
-* **`F1.AC4`:** The system shall provide a password reset initiation endpoint that generates a cryptographically secure random token (TTL: 15 minutes). For local execution, the reset token and reset URL shall be logged directly to the service stdout and returned in a debugging response header.
+* **`F1.AC4`:** The system shall provide a password reset initiation endpoint that generates a cryptographically secure random token (TTL: 15 minutes). The reset token shall be logged to the service stdout, where the operator can relay it. It shall be returned in the response **only** when `ENVIRONMENT=development`; in any other environment, returning it would let anyone reset any account.
 * **`F1.AC5`:** The system shall validate the reset token and allow the user to establish a new password, invalidating the consumed token immediately upon use.
 
 ### Feature 2: Skin Image Upload, Validation & Previews

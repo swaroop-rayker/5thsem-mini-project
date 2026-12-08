@@ -60,7 +60,11 @@ async def handle_application_error(request: Request, exc: AppError) -> JSONRespo
             "timestamp": current_utc_iso(),
         },
     }
-    return JSONResponse(status_code=exc.status_code, content=payload)
+    headers: dict[str, str] = {}
+    retry_after = exc.details.get("retry_after_seconds")
+    if exc.status_code == 429 and retry_after is not None:
+        headers["Retry-After"] = str(retry_after)
+    return JSONResponse(status_code=exc.status_code, content=payload, headers=headers or None)
 
 
 @app.exception_handler(RequestValidationError)

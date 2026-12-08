@@ -15,7 +15,9 @@ The application requires an email and password authentication system with passwo
    * User requests a reset by submitting their email address.
    * Backend generates a high-entropy cryptographically secure random token (32 bytes urlsafe base64) with a 15-minute Time-To-Live (TTL).
    * A SHA-256 hash of the token is stored in the `password_reset_tokens` table.
-   * **Local Environment Handling:** The reset URL (`http://localhost:3000/reset-password?token=...`) is immediately printed to the backend stdout console logs and returned in an HTTP debugging header (`X-Dev-Reset-Token`). This allows the developer to copy and test the reset link without external email infrastructure.
+   * **Local Environment Handling:** The reset token is printed to the backend stdout console logs. It is also returned in the response body (`dev_reset_token`) **only when `ENVIRONMENT=development`**, so the developer can test without email infrastructure. *(Amended 2026-12-08: it used to be returned in every environment, plus an `X-Dev-Reset-Token` header. Once the app was published on the internet, that let anyone reset any account by knowing its email. The header was removed and the body field is now development-only.)*
+4. **Signing Key Management (added 2026-12-08):** `SECRET_KEY` lives only in an untracked `.env` file read by Docker Compose. The backend refuses to start outside development with the default key or a key shorter than 32 characters. The key previously committed to the public repository was rotated.
+5. **Brute-Force Protection (added 2026-12-08):** an in-memory sliding-window limiter (`app/core/rate_limit.py`) caps login attempts per IP and locks an account for 15 minutes after 5 failed logins.
    * Upon redemption, the user supplies the token and new password; the backend validates the hash, verifies `expires_at > now()`, sets the new password, and marks the token consumed.
 
 ## 3. Alternatives Considered

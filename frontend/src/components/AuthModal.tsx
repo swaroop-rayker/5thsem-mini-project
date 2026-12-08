@@ -8,6 +8,7 @@ import {
   submitPasswordReset,
 } from '../services/api';
 import { UserDTO } from '../types';
+import { PASSWORD_RULES_HINT, friendlyApiMessage, passwordProblems } from '../utils/passwordPolicy';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -41,6 +42,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
+
+    const pwToCheck = mode === 'register' ? password : mode === 'reset' ? newPassword : null;
+    if (pwToCheck !== null) {
+      const problems = passwordProblems(pwToCheck, mode === 'register' ? email : undefined);
+      if (problems.length > 0) {
+        setErrorMsg(problems[0]);
+        return;
+      }
+    }
+
     setLoading(true);
 
     try {
@@ -67,7 +78,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
       }
     } catch (err) {
       if (err instanceof ApiServiceError) {
-        setErrorMsg(err.message);
+        setErrorMsg(friendlyApiMessage(err.code, err.message, err.details));
       } else {
         setErrorMsg('Authentication request failed. Please check credentials.');
       }
@@ -150,9 +161,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
         <div className="p-5 space-y-4">
           <p className="text-xs text-ink-secondary leading-relaxed">
             {mode === 'login' && 'Enter your registered credentials to store and inspect persistent diagnostic logs.'}
-            {mode === 'register' && 'Use at least 8 characters, including 1 uppercase letter and 1 digit.'}
-            {mode === 'forgot' && 'Enter your email address to dispatch a local recovery token.'}
-            {mode === 'reset' && 'Paste the recovery token and confirm your new password.'}
+            {mode === 'register' && `Password: ${PASSWORD_RULES_HINT} Use a real email address — its domain is checked.`}
+            {mode === 'forgot' && 'Enter your email address to request a recovery token. The administrator issues it from the server log.'}
+            {mode === 'reset' && `Paste the recovery token and choose a new password. ${PASSWORD_RULES_HINT}`}
           </p>
 
           {errorMsg && (
@@ -239,6 +250,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                   <input
                     type="password"
                     required
+                    maxLength={128}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••••••"
@@ -277,7 +289,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                       required
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Min 8 chars, 1 uppercase, 1 digit"
+                      maxLength={128}
+                      placeholder="8+ chars, upper, lower, digit"
                       className="w-full pl-9 pr-3 py-2 bg-canvas border border-hairline rounded text-sm text-ink-primary focus:outline-none focus:border-accent-primary"
                     />
                     <Lock className="w-4 h-4 text-ink-muted absolute left-3 top-2.5" />
@@ -304,6 +317,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
               </span>
               {!loading && <ArrowRight className="w-4 h-4" />}
             </button>
+
+            {mode === 'forgot' && (
+              <button
+                type="button"
+                onClick={() => switchMode('reset')}
+                className="w-full text-xs text-accent-ink hover:underline"
+              >
+                I already have a reset token
+              </button>
+            )}
           </form>
         </div>
       </div>

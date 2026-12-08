@@ -1,8 +1,8 @@
 """Schemas for user profile management and settings preferences."""
 
-import re
-
 from pydantic import BaseModel, Field, field_validator
+
+from app.core.password_policy import MAX_PASSWORD_LENGTH, ensure_strong_password
 
 
 class UserProfileDTO(BaseModel):
@@ -18,18 +18,14 @@ class UserProfileDTO(BaseModel):
 class PasswordChangeRequest(BaseModel):
     """Payload for authenticated password modification adhering to F5.AC2."""
 
-    current_password: str
-    new_password: str = Field(..., min_length=8)
+    current_password: str = Field(..., max_length=MAX_PASSWORD_LENGTH)
+    new_password: str
 
     @field_validator("new_password")
     @classmethod
     def validate_password_strength(cls, v: str) -> str:
-        """Enforces complexity requirement: >=8 chars, >=1 uppercase, >=1 digit."""
-        if not re.search(r"[A-Z]", v):
-            raise ValueError("New password must contain at least one uppercase letter.")
-        if not re.search(r"\d", v):
-            raise ValueError("New password must contain at least one numeric digit.")
-        return v
+        """Applies the shared password policy (email check happens in the endpoint)."""
+        return ensure_strong_password(v)
 
 
 class UserPreferenceDTO(BaseModel):

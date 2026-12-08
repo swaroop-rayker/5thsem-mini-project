@@ -2,7 +2,10 @@
 
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_DEV_SECRET_KEY = "dev_secret_key_change_in_production_e9c381f62b8a"
 
 
 class Settings(BaseSettings):
@@ -13,10 +16,13 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
 
     # Cryptographic keys & JWT parameters
-    SECRET_KEY: str = "dev_secret_key_change_in_production_e9c381f62b8a"
+    SECRET_KEY: str = DEFAULT_DEV_SECRET_KEY
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     RESET_TOKEN_EXPIRE_MINUTES: int = 15
+
+    # Reject registrations whose email domain has no DNS / mail exchanger.
+    EMAIL_DNS_CHECK: bool = True
 
     # Database configuration
     DATABASE_URL: str = "sqlite+aiosqlite:///./data/skin_fungal.sqlite3"
@@ -34,6 +40,22 @@ class Settings(BaseSettings):
         "http://127.0.0.1:8000",
     ]
     CORS_ORIGIN_REGEX: str | None = r"https://.*\.(vercel\.app|duckdns\.org)"
+
+    @property
+    def is_development(self) -> bool:
+        return self.ENVIRONMENT.strip().lower() == "development"
+
+    @model_validator(mode="after")
+    def _require_real_secret_outside_development(self) -> "Settings":
+        """Refuses to start a non-development server with a known or weak JWT key."""
+        if not self.is_development and (
+            self.SECRET_KEY == DEFAULT_DEV_SECRET_KEY or len(self.SECRET_KEY) < 32
+        ):
+            raise ValueError(
+                "SECRET_KEY must be set to a private random value of at least 32 characters "
+                "when ENVIRONMENT is not 'development' (see .env.example)."
+            )
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -25,8 +25,11 @@ Local-first clinical screening web application that validates skin photographs t
 ## Quick Start (Local Docker Compose)
 
 ```bash
+cp .env.example .env    # then set SECRET_KEY: python -c "import secrets; print(secrets.token_hex(32))"
 docker compose up --build
 ```
+
+`SECRET_KEY` signs login tokens. Compose refuses to start without it, and the backend refuses to run in production with the default or a short key. `.env` is git-ignored; never commit it.
 
 * Frontend UI: `http://localhost:3000`
 * Backend API & Swagger Docs: `http://localhost:8000/docs`
@@ -65,18 +68,36 @@ Vercel builds and serves the React/Vite static bundle cleanly:
 3. Add the Environment Variable in Vercel when connecting a live backend:
    * `VITE_API_BASE_URL=https://<your-backend-host>`
 
-### 2. Host Full Stack on Your Own PC with DuckDNS + Caddy HTTPS
-To serve the complete application (frontend + AI backend + SQLite WAL) directly from your Windows PC over `https://5thsem-mini-project.duckdns.org` with automatic Let's Encrypt TLS:
+### 2. Host the Full Stack on Your Own PC (Tailscale Funnel)
+**Live URL:** https://5thsem-mini-project.tailbbc71a.ts.net
 
-```bash
-docker compose --profile duckdns up -d
+The complete application (frontend + AI backend + SQLite WAL) runs on the developer's Windows PC and is published through **Tailscale Funnel**. The home connection (Airtel broadband) sits behind ISP-level **CGNAT**, so no inbound port can be opened. Funnel avoids this by making an *outbound* connection to Tailscale's relays:
+
+```
+Visitor ──HTTPS──▶ Tailscale Funnel relay ──(outbound tunnel)──▶ tailscaled on the PC
+        (TLS ends on the PC) ──HTTP──▶ caddy-tunnel :8080 ──▶ frontend (Nginx) / backend (FastAPI)
 ```
 
-* Requires external TCP ports `80` and `443` forwarded on your router to your host PC's LAN IP, allowed in the host firewall, and non-CGNAT public IPv4 matching DuckDNS.
-* You can also point Vercel's `VITE_API_BASE_URL` at `https://5thsem-mini-project.duckdns.org`.
+```bash
+docker compose up -d                                  # backend + frontend
+docker compose --profile tunnel up -d caddy-tunnel    # plain-HTTP Caddy on 127.0.0.1:8080 (Caddyfile.tunnel)
+tailscale funnel --bg 8080                            # publish https://<machine>.<tailnet>.ts.net
+tailscale funnel status                               # check it
+tailscale funnel --https=443 off                      # take the site offline
+```
+
+* **One-time setup:** install Tailscale for Windows (`winget install --id Tailscale.Tailscale -e --source winget`) and sign in. The first `funnel` run prints a link to enable HTTPS and Funnel for the tailnet. The public hostname is the Tailscale machine name.
+* **Why Caddy runs in plain HTTP:** Funnel already terminates TLS with a valid certificate for the `ts.net` name. If Caddy also redirected to HTTPS, requests would loop, and it can't get its own certificate anyway. [`Caddyfile.tunnel`](Caddyfile.tunnel) keeps the same routes as [`Caddyfile`](Caddyfile), minus HTTPS.
+* **Security:** the tunnel is outbound-only, so no router port forwarding or host-firewall inbound rule is needed. `caddy-tunnel` binds to `127.0.0.1` only.
+* **The PC must stay awake.** In Modern Standby the Docker VM freezes and the site goes down. Set "When plugged in, put my device to sleep after" to **Never** (`powercfg /change standby-timeout-ac 0`).
+* **Vercel:** point `VITE_API_BASE_URL` at the `ts.net` URL. CORS already accepts `*.vercel.app` origins.
+* **Testing:** use a normal browser or a phone. The in-app browser pane in the Claude desktop app blocks the page's own script requests and shows a blank page; that's a limit of that pane, not of the site.
+
+#### Alternative: DuckDNS + Caddy HTTPS (requires a public IPv4)
+`docker compose --profile duckdns up -d` serves `https://5thsem-mini-project.duckdns.org` with automatic Let's Encrypt certificates ([`Caddyfile`](Caddyfile)). This **does not work on this connection**. Let's Encrypt validation timed out on ports 80 and 443, and a traceroute showed the home router doesn't own the public IP (CGNAT). It only becomes usable with a public or static IPv4 from the ISP, plus a router port forward of TCP 80/443 to the PC and a host-firewall rule. Norton 360 is the active firewall on this PC, so the rule must allow `com.docker.backend.exe`. Don't run it at the same time as Funnel.
 
 ### 3. Alternative Cloud Backend Host (`backend/`)
-Because the backend loads PyTorch, Transformers, and ~988 MB of pretrained HuggingFace checkpoints (`TinyCLIP`, `ViT`, `DINOv2`) plus SQLite WAL persistence, it exceeds Vercel's 250 MB serverless function bundle limit. If not self-hosting on your PC via DuckDNS, deploy `backend/` on a Docker-capable service (such as **Hugging Face Spaces Docker SDK**, **Render**, or **Railway** using [`backend/Dockerfile`](backend/Dockerfile)).
+Because the backend loads PyTorch, Transformers, and ~988 MB of pretrained HuggingFace checkpoints (`TinyCLIP`, `ViT`, `DINOv2`) plus SQLite WAL persistence, it exceeds Vercel's 250 MB serverless function bundle limit. If not self-hosting on your PC, deploy `backend/` on a Docker-capable service (such as **Hugging Face Spaces Docker SDK**, **Render**, or **Railway** using [`backend/Dockerfile`](backend/Dockerfile)).
 
 CORS is pre-configured via `CORS_ORIGIN_REGEX=https://.*\.(vercel\.app|duckdns\.org)` in [`backend/app/core/config.py`](backend/app/core/config.py).
 

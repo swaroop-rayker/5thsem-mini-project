@@ -10,6 +10,7 @@ from app.api.deps import get_current_user
 from app.core.database import get_db_session
 from app.core.envelopes import ResponseEnvelope
 from app.core.exceptions import ValidationAppError
+from app.core.password_policy import password_problems
 from app.core.security import hash_password, verify_password
 from app.models.diagnosis import Diagnosis
 from app.models.preference import UserPreference
@@ -66,6 +67,10 @@ async def change_password(
             message="The current password entered is incorrect.",
             code="AUTH_CURRENT_PASSWORD_INCORRECT",
         )
+
+    problems = password_problems(payload.new_password, email=current_user.email)
+    if problems:
+        raise ValidationAppError(message=problems[0], code="AUTH_WEAK_PASSWORD")
 
     current_user.password_hash = hash_password(payload.new_password)
     current_user.updated_at = datetime.now(UTC)

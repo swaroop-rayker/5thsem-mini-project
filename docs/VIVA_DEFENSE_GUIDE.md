@@ -125,6 +125,30 @@ Each of the five fungal subtypes links to a structured `CurePlanDTO` in [cure_pl
 
 ---
 
+### Q13: Where does the "About this condition" text come from, and can it be trusted?
+**Answer:**  
+It is fetched live from **MedlinePlus Connect**, the U.S. National Library of Medicine's free patient-education service, by the condition's ICD-10-CM code (e.g. B35.4 for tinea corporis). We show the source name, a link and the retrieval date, so every sentence is attributable. Third-party HTML is reduced to a tag allow-list on the server and again in the browser, so it can't inject scripts. Responses are cached for 7 days. If the service is down, the curated plan is shown on its own. Doses never come from MedlinePlus: it is patient education, not a prescribing source.
+
+---
+
+### Q14: How do the patient notes change the advice without the system "making up" medicine?
+**Answer:**  
+They don't add advice. A fixed rule table links each note to lines already in the curated plan. For example, liver disease points at the oral antifungal lines and the disclaimer's liver warning, and "other medication" points at systemic azoles, which have well-known drug interactions. The UI highlights those lines and says when a note matches nothing. Every highlighted string is copied verbatim from the plan, and a test enforces that.
+
+---
+
+### Q15: How do you know a user's email address really exists?
+**Answer:**  
+In two steps. At registration, a DNS lookup rejects domains that don't exist or can't receive mail; real subdomains like `mail.university.edu` pass. When a transactional email provider (Brevo) is configured, the account then gets a single-use verification link, valid for 24 hours and stored only as a SHA-256 hash, and cannot sign in until it is clicked. That proves the mailbox exists and belongs to the user. Password-reset links are emailed the same way, and never returned by the API.
+
+---
+
+### Q16: What stops a user from uploading a blurry or dark photo?
+**Answer:**  
+A capture-quality gate runs twice, in the browser before upload and on the server before inference, with identical thresholds. It needs at least 224 px on the shortest side, mean brightness between 45 and 235 (on a 0–255 scale), and a **variance of the Laplacian** of at least 10. The Laplacian is a second-derivative edge filter, and sharp images have strong, varied edges. We calibrated on our sample photos: real photos score 56–218, and a 2-pixel blur drops them to about 1. Failing photos get a specific retake hint ("hold the camera 10–15 cm away and tap to focus").
+
+---
+
 ## 4. Code Inspection Quick Reference
 
 If an examiner asks to inspect specific source files:
@@ -138,5 +162,9 @@ If an examiner asks to inspect specific source files:
 | **Diagnosis Endpoint & History** | [backend/app/api/v1/endpoints/diagnose.py](file:///d:/Mini_project%205th%20sem/backend/app/api/v1/endpoints/diagnose.py) | `diagnose_skin_image()` |
 | **Interactive Viewport Dropzone** | [frontend/src/components/Dropzone.tsx](file:///d:/Mini_project%205th%20sem/frontend/src/components/Dropzone.tsx) | `Dropzone`, inspection reticle |
 | **Medical Result & Probabilities** | [frontend/src/components/DiagnosticCard.tsx](file:///d:/Mini_project%205th%20sem/frontend/src/components/DiagnosticCard.tsx) | `DiagnosticCard`, probability bars |
+| **MedlinePlus Live Summaries (M5)** | [backend/app/services/medlineplus.py](file:///d:/Mini_project%205th%20sem/backend/app/services/medlineplus.py) | `enrich_cure_plan()`, `sanitize_summary_html()` |
+| **Patient-Note Highlighting (M5)** | [backend/app/services/patient_notes.py](file:///d:/Mini_project%205th%20sem/backend/app/services/patient_notes.py) | `RULES`, `find_highlights()` |
+| **Email Verification (M5)** | [backend/app/api/v1/endpoints/auth.py](file:///d:/Mini_project%205th%20sem/backend/app/api/v1/endpoints/auth.py) | `verify_email()`, `_issue_verification()` |
+| **Capture-Quality Gate (M5)** | [backend/app/services/image_processor.py](file:///d:/Mini_project%205th%20sem/backend/app/services/image_processor.py) | `measure_image_quality()`, `enforce_image_quality()` |
 | **Automated PyTest Test Suite** | [backend/tests/test_inference.py](file:///d:/Mini_project%205th%20sem/backend/tests/test_inference.py) | `test_inference_engine_forward_pass_and_latency` |
 

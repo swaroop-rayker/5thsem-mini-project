@@ -17,6 +17,10 @@ Local-first clinical screening web application that validates skin photographs t
   * Cutaneous Candidiasis
   * *Tinea Versicolor* (Pityriasis Versicolor)
 * **Recommended Cure Plan Dossier:** Surfaces OTC topical ointments, physician-prescription oral antifungal options, ordered treatment timelines, hygiene containment steps, and clinical disclaimers.
+* **Live condition summaries (M5):** Each plan adds an attributed patient-education summary from the U.S. National Library of Medicine's **MedlinePlus Connect** (by ICD-10 code, cached 7 days, offline fallback to the curated plan). Doses stay curated.
+* **Patient notes (M5):** Optional ticks (pregnant/breastfeeding, liver disease, diabetes, child under 12, other medication) highlight the plan's existing warnings that apply; nothing new is generated.
+* **Verified accounts (M5):** DNS-checked emails at sign-up. With a Brevo key configured, a mailbox confirmation link is required and reset links arrive by email (see *Email delivery* below).
+* **Capture-quality gate (M5):** The browser and server both reject photos that are too small, dark, washed out or blurry (variance of the Laplacian), with retake hints.
 * **Backend:** FastAPI, PyTorch, HuggingFace Transformers, SQLAlchemy 2.0 Async (`sqlite+aiosqlite` in WAL mode), Argon2id, PyJWT.
 * **Frontend:** React 18, TypeScript (strict), Vite, Tailwind CSS with Clinical Daylight and Dermatoscope Dark themes (`docs/DESIGN.md`).
 
@@ -30,6 +34,13 @@ docker compose up --build
 ```
 
 `SECRET_KEY` signs login tokens. Compose refuses to start without it, and the backend refuses to run in production with the default or a short key. `.env` is git-ignored; never commit it.
+
+### Email delivery (optional, Brevo)
+1. Create a free account at [brevo.com](https://www.brevo.com). Under **Senders, Domains & Dedicated IPs → Senders**, add and verify the address mail should come from.
+2. Create an API key under **SMTP & API → API Keys**.
+3. In `.env`, set `BREVO_API_KEY=<key>`, `EMAIL_SENDER=<verified address>` and `PUBLIC_APP_URL=<public site URL>` (the Funnel URL), then `docker compose up -d backend`.
+
+With both values set, new accounts must click the emailed confirmation link before signing in, and password-reset links are emailed. Leave `BREVO_API_KEY` empty to keep the no-email behaviour: tokens go to `docker logs skin_fungal_backend`, and are returned by the API only in development. Mail sent from a free-mail address (e.g. Gmail) without your own domain may land in spam, so tell users to check there.
 
 * Frontend UI: `http://localhost:3000`
 * Backend API & Swagger Docs: `http://localhost:8000/docs`

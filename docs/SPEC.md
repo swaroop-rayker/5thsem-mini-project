@@ -40,6 +40,7 @@
 * **`F4: Clinical Diagnostic Results & Confidence Visualization (Home View)`**
 * **`F5: User Settings Management (Profile, Security, Appearance)`**
 * **`F6: Containerization & DevOps Automation`**
+* **`F7: Personalised Guidance, Verified Accounts & Capture Quality`** (Milestone M5)
 
 ### 2.2 Out-of-Scope (Never Permitted)
 * **Custom Model Training:** No fine-tuning or training loops from scratch inside this repository; the application strictly loads existing pre-trained weights.
@@ -51,7 +52,7 @@
 ## 3. Detailed Functional Specifications & Acceptance Criteria
 
 ### Feature 1: User Authentication & Account Management
-* **`F1.AC1`:** The system shall allow a new user to register using an email address and a password adhering to the password policy: 8–128 characters with at least 1 uppercase letter, 1 lowercase letter and 1 number; not a common password; not containing the email username. The email must be syntactically valid, and its domain (subdomains included) must exist in DNS and accept mail. Mailbox existence itself is not verified because no email is sent.
+* **`F1.AC1`:** The system shall allow a new user to register using an email address and a password adhering to the password policy: 8–128 characters with at least 1 uppercase letter, 1 lowercase letter and 1 number; not a common password; not containing the email username. The email must be syntactically valid, and its domain (subdomains included) must exist in DNS and accept mail. When an email provider is configured, mailbox existence is confirmed by `F7.AC3`.
 * **`F1.AC1b`:** Login shall be rate-limited per client IP and locked for 15 minutes after 5 failed attempts on one account. Password recovery shall be rate-limited per IP and per email. Limited requests receive `429 RATE_LIMITED` with a `Retry-After` header.
 * **`F1.AC2`:** Passwords shall be cryptographically salted and hashed using Argon2id before persistent storage; plaintext passwords shall never be logged or stored.
 * **`F1.AC3`:** The system shall authenticate valid credentials and issue an asymmetric or symmetric HS256 JWT access token with an expiration time of 60 minutes.
@@ -96,6 +97,12 @@
 * **`F6.AC1`:** The entire application stack shall start via a single standard command: `docker compose up --build`.
 * **`F6.AC2`:** The application stack shall terminate cleanly via: `docker compose down`.
 * **`F6.AC3`:** Persistent data (SQLite database file and uploaded sample images) shall be bound to an isolated Docker named volume (`skin_fungal_data`), preventing data loss across container teardowns.
+
+### Feature 7: Personalised Guidance, Verified Accounts & Capture Quality (Milestone M5)
+* **`F7.AC1` (Live cure-plan information):** For an infected verdict, the backend shall query MedlinePlus Connect by ICD-10-CM code (B35.4, B35.3, B35.6, B37.2, B36.0) with a 5-second timeout and cache answers for 7 days in memory and in `data/medlineplus_cache.json`. The returned summary shall be reduced to an HTML allow-list (`p, ul, ol, li, strong, em, b, i, br`, no attributes), linked only to `https://*.medlineplus.gov`, and shown with its source name, link and retrieval date. On any failure, the curated plan shall be returned unchanged (stale cache first). Drug and dosing lines shall always come from the curated registry.
+* **`F7.AC2` (Patient notes):** The diagnosis form shall offer optional notes (pregnant or breastfeeding, liver disease, diabetes, child under 12, other regular medication). A fixed rule table shall map each note to existing plan lines, for example oral antifungals for liver disease and systemic azoles for other medication. The UI shall highlight those lines. Highlight text shall be copied verbatim from the plan; no new medical text shall be generated. A note with no matching line shall be shown as such.
+* **`F7.AC3` (Email verification and reset by email):** With `BREVO_API_KEY` and `EMAIL_SENDER` set, new accounts shall receive a single-use, SHA-256-hashed verification link valid for 24 hours. They shall get no session, and login shall return `403 AUTH_EMAIL_NOT_VERIFIED`, until the link is used. Password-reset links shall be emailed and never returned in responses. A user shall be able to request a new link with a generic, rate-limited response. Without a provider, `F1.AC4` behaviour shall apply unchanged. Accounts created before this feature shall be migrated as verified.
+* **`F7.AC4` (Capture quality):** Both the browser and the server shall measure the shortest side (≥ 224 px), mean luma (45–235) and Laplacian variance (≥ 10) on a copy downscaled to ≤ 512 px. The browser shall show retake hints and hold the screening button. The server shall reject with `422` and the codes `IMAGE_RESOLUTION_TOO_LOW`, `IMAGE_TOO_DARK`, `IMAGE_OVEREXPOSED` or `IMAGE_TOO_BLURRY`, with every failed check in `details.issues`.
 
 ---
 

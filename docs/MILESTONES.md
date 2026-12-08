@@ -77,3 +77,22 @@
   - [x] Live demo script and student viva defense notes documented in `docs/VIVA_DEFENSE_GUIDE.md`.
   - [x] Final milestone closed.
 
+
+---
+
+## Milestone M5: Personalised Guidance, Verified Accounts & Capture Quality (Planned)
+* **Scope:** Four planned enhancements after the public Tailscale Funnel release.
+* **Size Estimate:** Medium (4–6 days)
+* **Status:** Implemented on branch `feat/m5-guidance-verification-quality`. Live email delivery is waiting on the Brevo API key and verified sender in `.env`; until then the no-email fallback is active.
+* **Features:**
+  1. **Live, authoritative cure-plan information.** Fetch condition details from the U.S. National Library of Medicine's **MedlinePlus Connect** web service (free, no API key, maintained by NIH/NLM). It is queried by ICD-10-CM code: B35.4 tinea corporis, B35.3 tinea pedis, B35.6 tinea cruris, B37.2 cutaneous candidiasis, B36.0 pityriasis versicolor. Show the returned summary with its source link and the date it was retrieved. Cache responses for 7 days and fall back to the curated registry in `cure_plans.py` when offline. Drug and dosing lines stay curated and marked "physician only", because MedlinePlus is patient education, not a prescribing source.
+  2. **Patient-specific notes on the cure plan.** An optional form (pregnant or breastfeeding, liver disease, diabetes, child under 12, other medication) that highlights the matching contraindication warnings. It stays rule-based, so no free-form medical advice is generated.
+  3. **Email verification and real password reset.** Send emails through a transactional provider (e.g. Brevo or Resend free tier). New accounts stay unverified until the mailbox link is clicked, which closes the "domain exists but mailbox doesn't" gap. Reset links arrive by email instead of via `docker logs`.
+  4. **Image quality hints before upload.** Check blur (Laplacian variance), brightness and resolution in the browser, with "retake" prompts before the image is sent. The same thresholds are re-checked on the backend.
+* **Done Checklist:**
+  - [x] MedlinePlus Connect client with ICD-10 mapping, 7-day cache, offline fallback and source attribution in the UI (`services/medlineplus.py`, `tests/test_medlineplus.py`).
+  - [x] Patient-notes form wired to contraindication highlighting in `CurePlanDTO` (`services/patient_notes.py`, `tests/test_patient_notes.py`).
+  - [x] Verify-email and reset-email flows built and tested against a mocked Brevo API (`tests/test_email_verification.py`).
+  - [ ] Brevo API key and verified sender added to `.env` on the host, then one real email checked end to end.
+  - [x] Client and server image-quality gate with tests (`utils/imageQuality.ts`, `tests/test_image_quality.py`).
+  - [x] README, SPEC (F7), API and VIVA guide (Q13–Q16) updated.

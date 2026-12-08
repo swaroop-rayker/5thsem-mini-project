@@ -18,6 +18,12 @@ services:
       - HF_HUB_DISABLE_XET=1
       - CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000","https://5thsem-mini-project.duckdns.org"]
       - CORS_ORIGIN_REGEX=https://.*\.(vercel\.app|duckdns\.org)
+      # Optional transactional email (Brevo); values come from the untracked .env.
+      # An empty BREVO_API_KEY keeps the log-only behaviour.
+      - BREVO_API_KEY=${BREVO_API_KEY:-}
+      - EMAIL_SENDER=${EMAIL_SENDER:-}
+      - EMAIL_SENDER_NAME=${EMAIL_SENDER_NAME:-Skin Fungal Detection}
+      - PUBLIC_APP_URL=${PUBLIC_APP_URL:-https://5thsem-mini-project.tailbbc71a.ts.net}
     volumes:
       - skin_fungal_data:/app/data
       - model_weights:/app/models/weights

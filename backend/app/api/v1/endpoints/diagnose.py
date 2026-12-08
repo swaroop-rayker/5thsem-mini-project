@@ -1,6 +1,6 @@
 """Diagnosis API endpoints: image inference and diagnostic audit history."""
 
-from fastapi import APIRouter, Depends, File, Header, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, Query, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,10 +14,12 @@ from app.schemas.diagnosis import (
     DiagnosisHistoryItemDTO,
     DiagnosisHistoryResponseData,
     DiagnosticResultDTO,
+    PatientNotesDTO,
 )
 from app.services.image_processor import process_image_full, validate_image_payload
 from app.services.medlineplus import enrich_cure_plan
 from app.services.model_engine import get_inference_engine
+from app.services.patient_notes import apply_patient_notes
 
 router = APIRouter()
 
@@ -57,6 +59,11 @@ async def get_optional_user(
 )
 async def diagnose_skin_image(
     image: UploadFile = File(..., description="Dermatological skin image file (JPEG, PNG, WebP)"),
+    pregnant_or_breastfeeding: bool = Form(default=False),
+    liver_disease: bool = Form(default=False),
+    diabetes: bool = Form(default=False),
+    child_under_12: bool = Form(default=False),
+    other_medication: bool = Form(default=False),
     optional_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> ResponseEnvelope[DiagnosticResultDTO]:
@@ -76,6 +83,15 @@ async def diagnose_skin_image(
     # Attach live MedlinePlus patient-education summary (falls back silently when offline)
     if result.cure_plan is not None:
         result.cure_plan = await enrich_cure_plan(result.cure_plan)
+        # Point at existing plan warnings relevant to the patient's notes (rule-based only)
+        notes = PatientNotesDTO(
+            pregnant_or_breastfeeding=pregnant_or_breastfeeding,
+            liver_disease=liver_disease,
+            diabetes=diabetes,
+            child_under_12=child_under_12,
+            other_medication=other_medication,
+        )
+        result.cure_plan = apply_patient_notes(result.cure_plan, notes)
 
     # Persist clinical audit history only when skin diagnosis actually executed (DATA-001)
     if optional_user and result.diagnosis_performed:

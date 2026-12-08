@@ -16,7 +16,8 @@ import {
   getStoredToken,
   updateMyPreferences,
 } from './services/api';
-import { DiagnosticResultDTO, HealthStatusDTO, UserDTO } from './types';
+import { DiagnosticResultDTO, HealthStatusDTO, PatientNotes, UserDTO } from './types';
+import { EMPTY_PATIENT_NOTES, PatientNotesForm } from './components/PatientNotesForm';
 import { friendlyApiMessage, passwordProblems } from './utils/passwordPolicy';
 
 type ThemeOption = 'light' | 'dark';
@@ -143,13 +144,15 @@ export const App: React.FC = () => {
     }
   };
 
+  const [patientNotes, setPatientNotes] = useState<PatientNotes>(EMPTY_PATIENT_NOTES);
+
   const handleDiagnose = async (file: File) => {
     setErrorMsg(null);
     setDiagnosing(true);
     setDiagnosticResult(null);
 
     try {
-      const result = await diagnoseSkinImage(file);
+      const result = await diagnoseSkinImage(file, patientNotes);
       setDiagnosticResult(result);
       setHistoryCounter((prev) => prev + 1);
 
@@ -276,6 +279,7 @@ export const App: React.FC = () => {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <div className="lg:col-span-5">
                 <Dropzone onDiagnose={handleDiagnose} loading={diagnosing} />
+                <PatientNotesForm value={patientNotes} onChange={setPatientNotes} disabled={diagnosing} />
               </div>
 
               <div className="lg:col-span-7">

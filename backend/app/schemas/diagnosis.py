@@ -83,6 +83,56 @@ class CureStepDTO(BaseModel):
     duration: str
 
 
+PatientFactor = Literal[
+    "pregnant_or_breastfeeding",
+    "liver_disease",
+    "diabetes",
+    "child_under_12",
+    "other_medication",
+]
+PlanSection = Literal[
+    "summary",
+    "topical_ointments",
+    "oral_pills",
+    "home_remedies_and_hygiene",
+    "treatment_sequence",
+    "medical_disclaimer",
+]
+
+
+class PatientNotesDTO(BaseModel):
+    """Optional patient context supplied with a diagnosis request."""
+
+    pregnant_or_breastfeeding: bool = False
+    liver_disease: bool = False
+    diabetes: bool = False
+    child_under_12: bool = False
+    other_medication: bool = False
+
+    def active_factors(self) -> list[PatientFactor]:
+        factors: list[PatientFactor] = [
+            "pregnant_or_breastfeeding",
+            "liver_disease",
+            "diabetes",
+            "child_under_12",
+            "other_medication",
+        ]
+        return [f for f in factors if getattr(self, f)]
+
+
+class PlanHighlightDTO(BaseModel):
+    """An existing cure-plan line that is relevant to one of the patient's notes.
+
+    `text` is always copied verbatim from the curated plan: no new medical text is generated.
+    """
+
+    factor: PatientFactor
+    factor_label: str
+    section: PlanSection
+    index: int = Field(..., ge=0, description="Position of the line within its section")
+    text: str
+
+
 class CurePlanDTO(BaseModel):
     """Structured preliminary treatment and hygiene plan for a detected fungal infection."""
 
@@ -107,6 +157,10 @@ class CurePlanDTO(BaseModel):
     retrieved_at: str | None = Field(
         default=None, description="ISO-8601 UTC time the summary was fetched"
     )
+
+    # Patient-specific notes (rule-based; highlights point at existing plan lines only).
+    patient_notes: PatientNotesDTO | None = None
+    patient_highlights: list[PlanHighlightDTO] = Field(default_factory=list)
 
 
 class ExecutionMetadataDTO(BaseModel):

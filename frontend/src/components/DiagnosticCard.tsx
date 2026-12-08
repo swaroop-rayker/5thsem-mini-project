@@ -9,8 +9,16 @@ import {
   ScanSearch,
   ShieldCheck,
 } from 'lucide-react';
-import { DiagnosticResultDTO } from '../types';
+import { DiagnosticResultDTO, PatientNotes, PlanSection } from '../types';
 import { sanitizeSummaryHtml } from '../utils/safeHtml';
+
+const NOTE_LABELS: [keyof PatientNotes, string][] = [
+  ['pregnant_or_breastfeeding', 'Pregnant or breastfeeding'],
+  ['liver_disease', 'Liver disease'],
+  ['diabetes', 'Diabetes'],
+  ['child_under_12', 'Child under 12'],
+  ['other_medication', 'Takes other regular medication'],
+];
 
 interface DiagnosticCardProps {
   result: DiagnosticResultDTO;
@@ -33,6 +41,44 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
   const isNeedsCloseup = result.verdict === 'NEEDS_CLOSEUP';
 
   const { skin_analysis: skinAnalysis, cure_plan: curePlan } = result;
+
+  // Patient-note highlights: which curated lines are relevant to which ticked notes.
+  const highlights = curePlan?.patient_highlights ?? [];
+  const labelsFor = (section: PlanSection, index: number): string[] =>
+    Array.from(
+      new Set(highlights.filter((h) => h.section === section && h.index === index).map((h) => h.factor_label))
+    );
+  const activeNoteLabels = curePlan?.patient_notes
+    ? NOTE_LABELS.filter(([key]) => curePlan.patient_notes?.[key]).map(([key, label]) => ({
+        label,
+        count: highlights.filter((h) => h.factor === key).length,
+      }))
+    : [];
+  const HighlightTags: React.FC<{ section: PlanSection; index: number }> = ({ section, index }) => {
+    const labels = labelsFor(section, index);
+    if (labels.length === 0) return null;
+    return (
+      <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">
+        {labels.map((l) => (
+          <span
+            key={l}
+            className="text-[9px] font-mono uppercase px-1 py-px rounded border font-semibold"
+            style={{
+              backgroundColor: 'var(--status-closeup-bg, #fff7e6)',
+              borderColor: 'var(--status-closeup-border, #f0b429)',
+              color: 'var(--status-closeup-ink, #8a5a00)',
+            }}
+          >
+            ⚠ {l}
+          </span>
+        ))}
+      </span>
+    );
+  };
+  const markClass = (section: PlanSection, index: number): string =>
+    labelsFor(section, index).length > 0
+      ? 'rounded px-1 -mx-1 bg-[var(--status-closeup-bg,#fff7e6)] ring-1 ring-[var(--status-closeup-border,#f0b429)]'
+      : '';
   const probEntries = Object.entries(result.probability_breakdown).sort(([, a], [, b]) => b - a);
   const coverageNum = Math.min(100, Math.max(0, parseFloat(skinAnalysis.skin_coverage_percentage) || 0));
 
@@ -360,7 +406,38 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                   <span className="font-semibold text-ink-primary">{curePlan.total_duration}</span>
                 </div>
 
-                <p className="text-ink-secondary leading-relaxed">{curePlan.summary}</p>
+                {/* Patient-notes banner */}
+                {activeNoteLabels.length > 0 && (
+                  <div
+                    role="note"
+                    className="p-3 rounded border space-y-1"
+                    style={{
+                      backgroundColor: 'var(--status-closeup-bg)',
+                      borderColor: 'var(--status-closeup-border)',
+                      color: 'var(--status-closeup-ink)',
+                    }}
+                  >
+                    <span className="block text-[10px] font-mono uppercase tracking-wider font-bold">
+                      Your notes — relevant warnings are highlighted below
+                    </span>
+                    <ul className="space-y-0.5">
+                      {activeNoteLabels.map(({ label, count }) => (
+                        <li key={label}>
+                          <strong>{label}:</strong>{' '}
+                          {count > 0
+                            ? `${count} line${count === 1 ? '' : 's'} in this plan`
+                            : 'no line in this plan mentions it'}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px]">Discuss highlighted items with a doctor before starting treatment.</p>
+                  </div>
+                )}
+
+                <p className={`text-ink-secondary leading-relaxed ${markClass('summary', 0)}`}>
+                  {curePlan.summary}
+                  <HighlightTags section="summary" index={0} />
+                </p>
 
                 {/* Live patient-education summary (MedlinePlus Connect) */}
                 {curePlan.source_summary && curePlan.source_url && (
@@ -404,9 +481,10 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                       Topical Ointments — OTC / First-Line
                     </span>
                     <ul className="space-y-1.5 list-disc list-inside text-ink-secondary">
-                      {curePlan.topical_ointments.map((item) => (
-                        <li key={item} className="leading-relaxed">
+                      {curePlan.topical_ointments.map((item, i) => (
+                        <li key={item} className={`leading-relaxed ${markClass('topical_ointments', i)}`}>
                           {item}
+                          <HighlightTags section="topical_ointments" index={i} />
                         </li>
                       ))}
                     </ul>
@@ -429,9 +507,10 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                       </span>
                     </div>
                     <ul className="space-y-1.5 list-disc list-inside text-ink-secondary">
-                      {curePlan.oral_pills.map((item) => (
-                        <li key={item} className="leading-relaxed">
+                      {curePlan.oral_pills.map((item, i) => (
+                        <li key={item} className={`leading-relaxed ${markClass('oral_pills', i)}`}>
                           {item}
+                          <HighlightTags section="oral_pills" index={i} />
                         </li>
                       ))}
                     </ul>
@@ -444,7 +523,7 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                     Step-by-Step Treatment Sequence
                   </span>
                   <div className="relative pl-3 space-y-2.5 border-l border-hairline ml-2.5">
-                    {curePlan.treatment_sequence.map((step) => (
+                    {curePlan.treatment_sequence.map((step, stepIndex) => (
                       <div key={step.step_number} className="relative pl-4">
                         <span className="absolute -left-[22px] top-0.5 w-5 h-5 rounded-full bg-accent-primary text-white font-mono text-[10px] font-bold flex items-center justify-center">
                           {step.step_number}
@@ -456,7 +535,10 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                               {step.duration}
                             </span>
                           </div>
-                          <p className="text-ink-secondary leading-relaxed">{step.action}</p>
+                          <p className={`text-ink-secondary leading-relaxed ${markClass('treatment_sequence', stepIndex)}`}>
+                            {step.action}
+                            <HighlightTags section="treatment_sequence" index={stepIndex} />
+                          </p>
                         </div>
                       </div>
                     ))}
@@ -469,9 +551,10 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                     Home Remedies &amp; Hygiene Containment
                   </span>
                   <ul className="space-y-1 list-disc list-inside text-ink-secondary">
-                    {curePlan.home_remedies_and_hygiene.map((item) => (
-                      <li key={item} className="leading-relaxed">
+                    {curePlan.home_remedies_and_hygiene.map((item, i) => (
+                      <li key={item} className={`leading-relaxed ${markClass('home_remedies_and_hygiene', i)}`}>
                         {item}
+                        <HighlightTags section="home_remedies_and_hygiene" index={i} />
                       </li>
                     ))}
                   </ul>
@@ -480,7 +563,8 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                 {/* Medical Disclaimer */}
                 <p className="text-[11px] text-ink-muted leading-relaxed pt-1 border-t border-hairline">
                   <strong className="text-ink-secondary">Medical Disclaimer:</strong>{' '}
-                  {curePlan.medical_disclaimer}
+                  <span className={markClass('medical_disclaimer', 0)}>{curePlan.medical_disclaimer}</span>
+                  <HighlightTags section="medical_disclaimer" index={0} />
                 </p>
               </div>
             )}

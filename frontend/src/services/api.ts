@@ -7,6 +7,7 @@ import {
   ForgotPasswordResponseData,
   UserPreferenceDTO,
   DiagnosticResultDTO,
+  PatientNotes,
   DiagnosisHistoryResponseData,
 } from '../types';
 
@@ -177,10 +178,18 @@ export async function updateMyPreferences(theme: string): Promise<UserPreference
   return handleResponse<UserPreferenceDTO>(response);
 }
 
-export async function diagnoseSkinImage(file: File): Promise<DiagnosticResultDTO> {
+export async function diagnoseSkinImage(
+  file: File,
+  notes?: PatientNotes
+): Promise<DiagnosticResultDTO> {
   const token = getStoredToken();
   const formData = new FormData();
   formData.append('image', file);
+  if (notes) {
+    (Object.keys(notes) as (keyof PatientNotes)[]).forEach((key) => {
+      if (notes[key]) formData.append(key, 'true');
+    });
+  }
 
   const headers: HeadersInit = {
     Accept: 'application/json',

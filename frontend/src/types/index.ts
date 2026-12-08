@@ -39,6 +39,33 @@ export interface CurePlanDTO {
   source_url?: string | null;
   source_summary?: string | null;
   retrieved_at?: string | null;
+  patient_notes?: PatientNotes | null;
+  patient_highlights?: PlanHighlight[];
+}
+
+export interface PatientNotes {
+  pregnant_or_breastfeeding: boolean;
+  liver_disease: boolean;
+  diabetes: boolean;
+  child_under_12: boolean;
+  other_medication: boolean;
+}
+
+export type PlanSection =
+  | 'summary'
+  | 'topical_ointments'
+  | 'oral_pills'
+  | 'home_remedies_and_hygiene'
+  | 'treatment_sequence'
+  | 'medical_disclaimer';
+
+/** A curated cure-plan line relevant to one patient note (text is verbatim from the plan). */
+export interface PlanHighlight {
+  factor: keyof PatientNotes;
+  factor_label: string;
+  section: PlanSection;
+  index: number;
+  text: string;
 }
 
 export interface ProbabilityBreakdown {

@@ -592,7 +592,7 @@ export const App: React.FC = () => {
       <footer className="border-t border-hairline bg-surface py-3.5 px-4 sm:px-6 text-[11px] text-ink-secondary">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
           <p>
-            VTU 5th Semester B.Tech CSE Mini-Project — Skin Fungal Infection Detection Using Deep Learning
+            Skin Fungal Infection Detection Using Deep Learning
           </p>
           <p className="font-mono text-[10px] text-ink-muted">
             {health

@@ -59,9 +59,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="text-sm sm:text-base font-bold tracking-tight text-ink-primary truncate">
                 Skin Fungal Infection Detection
               </span>
-              <span className="hidden lg:inline-block text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-subtle border border-hairline text-ink-secondary">
-                VTU-CSE
-              </span>
             </div>
             <p className="text-[11px] text-ink-secondary hidden sm:block leading-none mt-0.5">
               Clinical Screening Console

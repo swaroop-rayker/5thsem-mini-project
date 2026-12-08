@@ -16,9 +16,17 @@ from app.main import app
 @pytest.fixture(autouse=True)
 def isolate_external_state(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     """Fresh rate-limit counters and caches per test; no real network unless a test opts in."""
-    from app.services import medlineplus
+    from app.services import email_sender, medlineplus
 
     auth_limiter.reset()
+    # No email provider unless a test configures one; never reach the real Brevo API.
+    monkeypatch.setattr(get_settings(), "BREVO_API_KEY", "")
+    monkeypatch.setattr(get_settings(), "EMAIL_SENDER", "")
+    monkeypatch.setattr(
+        email_sender,
+        "_transport",
+        httpx.MockTransport(lambda request: httpx.Response(599, text="network disabled in tests")),
+    )
     monkeypatch.setattr(get_settings(), "EMAIL_DNS_CHECK", False)
     monkeypatch.setattr(get_settings(), "MEDLINEPLUS_ENABLED", False)
     monkeypatch.setattr(

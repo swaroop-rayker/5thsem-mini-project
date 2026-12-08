@@ -2,8 +2,8 @@
 
 from collections.abc import AsyncGenerator
 
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
+from sqlalchemy import event, inspect, text
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -73,3 +73,17 @@ async def init_db(engine_instance: AsyncEngine | None = None) -> None:
     eng = engine_instance or engine
     async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_migrate_add_columns)
+
+
+def _migrate_add_columns(sync_conn: Connection) -> None:
+    """Adds columns introduced after the first release (create_all never alters tables).
+
+    users.is_verified: existing accounts predate email verification, so they are
+    marked verified (server default 1); new rows get the ORM default (False).
+    """
+    columns = {col["name"] for col in inspect(sync_conn).get_columns("users")}
+    if "is_verified" not in columns:
+        sync_conn.execute(
+            text("ALTER TABLE users ADD COLUMN is_verified BOOLEAN NOT NULL DEFAULT 1")
+        )

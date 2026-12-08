@@ -97,6 +97,7 @@ export interface UserDTO {
   id: string;
   email: string;
   full_name?: string | null;
+  is_verified?: boolean;
   total_diagnoses?: number;
   created_at: string;
 }
@@ -109,7 +110,16 @@ export interface AuthTokenDTO {
 
 export interface AuthResponseData {
   user: UserDTO;
-  token: AuthTokenDTO;
+  /** Null when the account must confirm its email before a session starts. */
+  token: AuthTokenDTO | null;
+  verification_required?: boolean;
+  verification_email_sent?: boolean;
+  dev_verification_token?: string | null;
+}
+
+export interface ResendVerificationResponseData {
+  message: string;
+  dev_verification_token?: string | null;
 }
 
 export interface ForgotPasswordResponseData {

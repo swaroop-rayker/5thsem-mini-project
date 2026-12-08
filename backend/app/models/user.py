@@ -11,6 +11,7 @@ from app.core.database import Base
 
 if TYPE_CHECKING:
     from app.models.diagnosis import Diagnosis
+    from app.models.email_verification import EmailVerificationToken
     from app.models.password_reset import PasswordResetToken
     from app.models.preference import UserPreference
 
@@ -46,6 +47,13 @@ class User(Base):
         default=True,
         nullable=False,
     )
+    # True once the mailbox link was clicked. Accounts created before email
+    # verification existed are migrated as verified (see database.init_db).
+    is_verified: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -61,6 +69,11 @@ class User(Base):
     # Relationships
     reset_tokens: Mapped[list["PasswordResetToken"]] = relationship(
         "PasswordResetToken",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+    verification_tokens: Mapped[list["EmailVerificationToken"]] = relationship(
+        "EmailVerificationToken",
         back_populates="user",
         cascade="all, delete-orphan",
     )

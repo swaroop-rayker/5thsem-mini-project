@@ -44,6 +44,7 @@ async def get_my_profile(
         id=current_user.id,
         email=current_user.email,
         full_name=current_user.full_name,
+        is_verified=current_user.is_verified,
         total_diagnoses=count,
         created_at=current_user.created_at.isoformat(),
     )

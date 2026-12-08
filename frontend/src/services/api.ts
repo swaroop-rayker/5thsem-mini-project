@@ -8,6 +8,7 @@ import {
   UserPreferenceDTO,
   DiagnosticResultDTO,
   PatientNotes,
+  ResendVerificationResponseData,
   DiagnosisHistoryResponseData,
 } from '../types';
 
@@ -86,8 +87,28 @@ export async function registerAccount(payload: {
     body: JSON.stringify(payload),
   });
   const data = await handleResponse<AuthResponseData>(response);
-  setStoredToken(data.token.access_token);
+  if (data.token) setStoredToken(data.token.access_token);
   return data;
+}
+
+export async function verifyEmail(token: string): Promise<AuthResponseData> {
+  const response = await fetch(`${API_BASE}/auth/verify-email`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  const data = await handleResponse<AuthResponseData>(response);
+  if (data.token) setStoredToken(data.token.access_token);
+  return data;
+}
+
+export async function resendVerification(email: string): Promise<ResendVerificationResponseData> {
+  const response = await fetch(`${API_BASE}/auth/resend-verification`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  return handleResponse<ResendVerificationResponseData>(response);
 }
 
 export async function loginAccount(payload: {
@@ -100,7 +121,7 @@ export async function loginAccount(payload: {
     body: JSON.stringify(payload),
   });
   const data = await handleResponse<AuthResponseData>(response);
-  setStoredToken(data.token.access_token);
+  if (data.token) setStoredToken(data.token.access_token);
   return data;
 }
 

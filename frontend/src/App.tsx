@@ -15,6 +15,7 @@ import {
   fetchMyProfile,
   getStoredToken,
   updateMyPreferences,
+  verifyEmail,
 } from './services/api';
 import { DiagnosticResultDTO, HealthStatusDTO, PatientNotes, UserDTO } from './types';
 import { EMPTY_PATIENT_NOTES, PatientNotesForm } from './components/PatientNotesForm';
@@ -56,7 +57,35 @@ export const App: React.FC = () => {
   const [health, setHealth] = useState<HealthStatusDTO | null>(null);
   const [currentUser, setCurrentUser] = useState<UserDTO | null>(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [authResetToken, setAuthResetToken] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Email links land on /?verify=<token> or /?reset=<token>.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get('verify');
+    const resetToken = params.get('reset');
+    if (!verifyToken && !resetToken) return;
+    // Remove the token from the address bar and history straight away.
+    window.history.replaceState(null, '', window.location.pathname);
+
+    if (resetToken) {
+      setAuthResetToken(resetToken);
+      setIsAuthOpen(true);
+    } else if (verifyToken) {
+      verifyEmail(verifyToken)
+        .then((res) => {
+          setCurrentUser(res.user);
+          setNoticeMsg(`Email confirmed — welcome, ${res.user.full_name || res.user.email}.`);
+        })
+        .catch((err) => {
+          setErrorMsg(
+            err instanceof ApiServiceError ? err.message : 'Email verification failed. Request a new link.'
+          );
+        });
+    }
+  }, []);
 
   // Inference state
   const [diagnosing, setDiagnosing] = useState(false);
@@ -224,7 +253,11 @@ export const App: React.FC = () => {
 
       <AuthModal
         isOpen={isAuthOpen}
-        onClose={() => setIsAuthOpen(false)}
+        initialResetToken={authResetToken}
+        onClose={() => {
+          setIsAuthOpen(false);
+          setAuthResetToken(null);
+        }}
         onAuthSuccess={(user) => {
           setCurrentUser(user);
           setErrorMsg(null);
@@ -233,6 +266,22 @@ export const App: React.FC = () => {
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+        {noticeMsg && (
+          <div
+            role="status"
+            className="mb-5 px-4 py-3 rounded border flex items-center justify-between gap-2.5 text-xs sm:text-sm"
+            style={{
+              backgroundColor: 'var(--status-healthy-bg)',
+              borderColor: 'var(--status-healthy-border)',
+              color: 'var(--status-healthy-ink)',
+            }}
+          >
+            <span>{noticeMsg}</span>
+            <button type="button" onClick={() => setNoticeMsg(null)} className="underline text-xs">
+              Dismiss
+            </button>
+          </div>
+        )}
         {errorMsg && (
           <div
             role="alert"

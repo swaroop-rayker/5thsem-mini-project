@@ -24,6 +24,15 @@ class Settings(BaseSettings):
     # Reject registrations whose email domain has no DNS / mail exchanger.
     EMAIL_DNS_CHECK: bool = True
 
+    # Transactional email (Brevo). Empty key or sender = no provider: tokens are only logged
+    # (and returned to the caller in development), exactly as before.
+    BREVO_API_KEY: str = ""
+    EMAIL_SENDER: str = ""
+    EMAIL_SENDER_NAME: str = "Skin Fungal Detection"
+    # Public base URL used in email links (the Funnel URL in production).
+    PUBLIC_APP_URL: str = "http://localhost:3000"
+    VERIFY_TOKEN_EXPIRE_HOURS: int = 24
+
     # Live cure-plan summaries from MedlinePlus Connect (falls back to curated text).
     MEDLINEPLUS_ENABLED: bool = True
     MEDLINEPLUS_CACHE_FILE: str = "data/medlineplus_cache.json"
@@ -48,6 +57,11 @@ class Settings(BaseSettings):
     @property
     def is_development(self) -> bool:
         return self.ENVIRONMENT.strip().lower() == "development"
+
+    @property
+    def email_enabled(self) -> bool:
+        """True when a provider is configured; then new accounts must verify their mailbox."""
+        return bool(self.BREVO_API_KEY.strip() and self.EMAIL_SENDER.strip())
 
     @model_validator(mode="after")
     def _require_real_secret_outside_development(self) -> "Settings":

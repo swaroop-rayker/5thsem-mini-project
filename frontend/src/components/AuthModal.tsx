@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, CheckCircle2, KeyRound, Lock, Mail, UserPlus, X } from 'lucide-react';
 import {
   ApiServiceError,
   loginAccount,
   registerAccount,
   requestPasswordReset,
+  resendVerification,
   submitPasswordReset,
 } from '../services/api';
 import { UserDTO } from '../types';
@@ -14,11 +15,18 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAuthSuccess: (user: UserDTO) => void;
+  /** Token from an emailed reset link: opens the modal straight in reset mode. */
+  initialResetToken?: string | null;
 }
 
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuccess }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({
+  isOpen,
+  onClose,
+  onAuthSuccess,
+  initialResetToken,
+}) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -29,8 +37,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [devResetToken, setDevResetToken] = useState<string | null>(null);
+  // Email address waiting for mailbox confirmation (shows the "resend" action).
+  const [pendingVerification, setPendingVerification] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen && initialResetToken) {
+      setMode('reset');
+      setResetToken(initialResetToken);
+      setErrorMsg(null);
+      setSuccessMsg('Reset link accepted. Choose your new password.');
+    }
+  }, [isOpen, initialResetToken]);
 
   if (!isOpen) return null;
+
+  const handleResend = async () => {
+    if (!pendingVerification) return;
+    setErrorMsg(null);
+    setLoading(true);
+    try {
+      const res = await resendVerification(pendingVerification);
+      setSuccessMsg(res.message);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiServiceError
+          ? friendlyApiMessage(err.code, err.message, err.details)
+          : 'Could not resend the verification email.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -61,8 +98,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
         onClose();
       } else if (mode === 'register') {
         const res = await registerAccount({ email, password, full_name: fullName });
-        onAuthSuccess(res.user);
-        onClose();
+        if (res.verification_required || !res.token) {
+          setPendingVerification(res.user.email);
+          setSuccessMsg(
+            res.verification_email_sent
+              ? `Account created. We emailed a confirmation link to ${res.user.email} — click it to sign in (check spam too).`
+              : 'Account created, but the confirmation email could not be sent. Use "Resend" below.'
+          );
+          setMode('login');
+        } else {
+          onAuthSuccess(res.user);
+          onClose();
+        }
       } else if (mode === 'forgot') {
         const res = await requestPasswordReset(email);
         setSuccessMsg(res.message);
@@ -78,6 +125,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
       }
     } catch (err) {
       if (err instanceof ApiServiceError) {
+        if (err.code === 'AUTH_EMAIL_NOT_VERIFIED') setPendingVerification(email.trim().toLowerCase());
         setErrorMsg(friendlyApiMessage(err.code, err.message, err.details));
       } else {
         setErrorMsg('Authentication request failed. Please check credentials.');
@@ -162,7 +210,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
           <p className="text-xs text-ink-secondary leading-relaxed">
             {mode === 'login' && 'Enter your registered credentials to store and inspect persistent diagnostic logs.'}
             {mode === 'register' && `Password: ${PASSWORD_RULES_HINT} Use a real email address — its domain is checked.`}
-            {mode === 'forgot' && 'Enter your email address to request a recovery token. The administrator issues it from the server log.'}
+            {mode === 'forgot' && 'Enter your account email and we will send you a password reset link (valid for 15 minutes).'}
             {mode === 'reset' && `Paste the recovery token and choose a new password. ${PASSWORD_RULES_HINT}`}
           </p>
 
@@ -317,6 +365,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
               </span>
               {!loading && <ArrowRight className="w-4 h-4" />}
             </button>
+
+            {pendingVerification && mode === 'login' && (
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={loading}
+                className="w-full text-xs text-accent-ink hover:underline disabled:opacity-50"
+              >
+                Resend confirmation email to {pendingVerification}
+              </button>
+            )}
 
             {mode === 'forgot' && (
               <button

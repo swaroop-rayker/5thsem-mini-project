@@ -46,14 +46,42 @@ class UserDTO(BaseModel):
     id: str
     email: str
     full_name: str | None = None
+    is_verified: bool = False
     created_at: str
 
 
 class AuthResponseData(BaseModel):
-    """Data payload for registration and login success responses."""
+    """Data payload for registration, login and email-verification success responses.
+
+    When an email provider is configured, registration returns token=None and
+    verification_required=True: the session starts only after the mailbox link is clicked.
+    """
 
     user: UserDTO
-    token: TokenDTO
+    token: TokenDTO | None = None
+    verification_required: bool = False
+    verification_email_sent: bool = False
+    # Populated only when ENVIRONMENT=development and no email provider is configured.
+    dev_verification_token: str | None = None
+
+
+class VerifyEmailRequest(BaseModel):
+    """Payload carrying the single-use token from the verification email link."""
+
+    token: str = Field(..., min_length=10, max_length=256)
+
+
+class ResendVerificationRequest(BaseModel):
+    """Payload for requesting a fresh verification email."""
+
+    email: EmailStr
+
+
+class ResendVerificationResponseData(BaseModel):
+    """Generic response (identical whether or not the account exists)."""
+
+    message: str
+    dev_verification_token: str | None = None
 
 
 class ForgotPasswordRequest(BaseModel):

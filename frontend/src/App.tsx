@@ -95,7 +95,16 @@ export const App: React.FC = () => {
     fetchHealthStatus()
       .then(setHealth)
       .catch((err) => {
-        setErrorMsg(err.message || 'Failed to connect to backend engine.');
+        const hasRemoteApi = Boolean((import.meta.env.VITE_API_BASE_URL || '').trim());
+        const isLocalHost =
+          window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        if (!hasRemoteApi && !isLocalHost) {
+          setErrorMsg(
+            'Backend API URL is not configured for this deployed UI. Set VITE_API_BASE_URL in Vercel Environment Variables to your FastAPI server URL.'
+          );
+        } else {
+          setErrorMsg(err.message || 'Failed to connect to backend engine.');
+        }
       });
 
     const token = getStoredToken();

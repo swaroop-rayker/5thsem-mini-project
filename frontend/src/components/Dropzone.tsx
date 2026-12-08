@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { AlertCircle, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, Camera, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { QualityIssue, imageQualityIssues, measureImageQuality } from '../utils/imageQuality';
 
 interface DropzoneProps {
   onDiagnose: (file: File) => void;
@@ -21,6 +22,7 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onDiagnose, loading, disable
   const [dragActive, setDragActive] = useState(false);
   const [showReticle, setShowReticle] = useState(true);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [qualityIssues, setQualityIssues] = useState<QualityIssue[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const formatFileSize = (bytes: number): string => {
@@ -51,6 +53,7 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onDiagnose, loading, disable
     const objectUrl = URL.createObjectURL(file);
     setSelectedFile(file);
     setPreviewUrl(objectUrl);
+    setQualityIssues([]);
 
     const img = new Image();
     img.src = objectUrl;
@@ -61,6 +64,11 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onDiagnose, loading, disable
         dimensions: `${img.naturalWidth}×${img.naturalHeight}`,
         type: file.type.replace('image/', '').toUpperCase(),
       });
+      try {
+        setQualityIssues(imageQualityIssues(measureImageQuality(img)));
+      } catch {
+        setQualityIssues([]); // the server re-checks every upload anyway
+      }
     };
   };
 
@@ -92,13 +100,14 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onDiagnose, loading, disable
     setPreviewUrl(null);
     setMetadata(null);
     setValidationError(null);
+    setQualityIssues([]);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
   const handleTriggerDiagnose = () => {
-    if (selectedFile && !loading && !disabled) {
+    if (selectedFile && !loading && !disabled && qualityIssues.length === 0) {
       onDiagnose(selectedFile);
     }
   };
@@ -286,12 +295,36 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onDiagnose, loading, disable
               </div>
             )}
 
+            {/* Capture-quality retake hints */}
+            {qualityIssues.length > 0 && (
+              <div
+                role="alert"
+                className="p-2.5 rounded border text-xs space-y-1"
+                style={{
+                  backgroundColor: 'var(--status-closeup-bg)',
+                  borderColor: 'var(--status-closeup-border)',
+                  color: 'var(--status-closeup-ink)',
+                }}
+              >
+                <span className="flex items-center gap-1.5 font-semibold">
+                  <Camera className="w-4 h-4 flex-shrink-0" />
+                  Please retake this photo
+                </span>
+                <ul className="list-disc pl-5 space-y-0.5">
+                  {qualityIssues.map((issue) => (
+                    <li key={issue.code}>{issue.message}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {/* Primary & Secondary Action Bar */}
             <div className="flex items-center gap-2 pt-0.5">
               <button
                 type="button"
                 onClick={handleTriggerDiagnose}
-                disabled={loading || disabled}
+                disabled={loading || disabled || qualityIssues.length > 0}
+                title={qualityIssues.length > 0 ? 'Retake the photo first' : undefined}
                 className={`relative overflow-hidden flex-1 py-2.5 px-4 rounded font-semibold text-xs sm:text-sm tracking-tight transition-colors flex items-center justify-center gap-2 ${
                   loading
                     ? 'bg-accent-hover text-white cursor-wait opacity-90'

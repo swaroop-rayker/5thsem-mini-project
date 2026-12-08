@@ -1,7 +1,10 @@
 """Image processing, EXIF orientation correction, and tensor transformation pipeline."""
 
 import io
+from dataclasses import asdict, dataclass
+from typing import Any
 
+import numpy as np
 import torch
 import torchvision.transforms as transforms
 from PIL import Image, ImageOps
@@ -58,9 +61,123 @@ def _decode_oriented_rgb(raw_bytes: bytes) -> Image.Image:
     buffer = io.BytesIO(raw_bytes)
     raw_image = Image.open(buffer)
     oriented_image = ImageOps.exif_transpose(raw_image)
-    if oriented_image is None:
-        oriented_image = raw_image
     return oriented_image.convert("RGB") if oriented_image.mode != "RGB" else oriented_image
+
+
+# --- Capture-quality gate (mirrored in frontend/src/utils/imageQuality.ts) --------------------
+# Calibrated on data/sample_images: sharp photos score 56-218 Laplacian variance at 512 px,
+# a 2 px Gaussian blur drops them to <= 1.2; 25% brightness gives a mean of ~40 and 2.2x
+# over-exposure ~245-255.
+MIN_IMAGE_SIDE_PX = 224
+QUALITY_ANALYSIS_MAX_SIDE = 512
+BLUR_MIN_LAPLACIAN_VARIANCE = 10.0
+BRIGHTNESS_MIN = 45.0
+BRIGHTNESS_MAX = 235.0
+
+
+@dataclass(frozen=True)
+class QualityMetrics:
+    """Capture-quality measurements of an uploaded photo."""
+
+    width: int
+    height: int
+    laplacian_variance: float
+    mean_brightness: float
+
+
+def measure_image_quality(image: Image.Image) -> QualityMetrics:
+    """Measures resolution, sharpness (Laplacian variance) and mean brightness.
+
+    The analysis runs on a copy downscaled so its longest side is at most 512 px, the same
+    as the browser check, so both sides compute comparable numbers.
+    """
+    width, height = image.size
+    scale = min(1.0, QUALITY_ANALYSIS_MAX_SIDE / max(width, height))
+    small = image.convert("RGB").resize(
+        (max(3, round(width * scale)), max(3, round(height * scale))),
+        Image.Resampling.BILINEAR,
+    )
+    gray = np.asarray(small.convert("L"), dtype=np.float64)
+    laplacian = (
+        gray[:-2, 1:-1] + gray[2:, 1:-1] + gray[1:-1, :-2] + gray[1:-1, 2:] - 4.0 * gray[1:-1, 1:-1]
+    )
+    return QualityMetrics(
+        width=width,
+        height=height,
+        laplacian_variance=round(float(laplacian.var()), 2),
+        mean_brightness=round(float(gray.mean()), 2),
+    )
+
+
+def image_quality_issues(metrics: QualityMetrics) -> list[dict[str, Any]]:
+    """Lists every failed check, most fundamental first, each with a retake hint."""
+    issues: list[dict[str, Any]] = []
+    shortest = min(metrics.width, metrics.height)
+    if shortest < MIN_IMAGE_SIDE_PX:
+        issues.append(
+            {
+                "code": "IMAGE_RESOLUTION_TOO_LOW",
+                "message": (
+                    f"The photo is only {metrics.width}x{metrics.height} px. Retake it at full "
+                    f"camera resolution (at least {MIN_IMAGE_SIDE_PX} px on the shortest side)."
+                ),
+                "value": shortest,
+                "threshold": MIN_IMAGE_SIDE_PX,
+            }
+        )
+    if metrics.mean_brightness < BRIGHTNESS_MIN:
+        issues.append(
+            {
+                "code": "IMAGE_TOO_DARK",
+                "message": "The photo is too dark. Retake it in daylight or under brighter light.",
+                "value": metrics.mean_brightness,
+                "threshold": BRIGHTNESS_MIN,
+            }
+        )
+    elif metrics.mean_brightness > BRIGHTNESS_MAX:
+        issues.append(
+            {
+                "code": "IMAGE_OVEREXPOSED",
+                "message": (
+                    "The photo is washed out. Retake it without direct flash or sun glare."
+                ),
+                "value": metrics.mean_brightness,
+                "threshold": BRIGHTNESS_MAX,
+            }
+        )
+    if metrics.laplacian_variance < BLUR_MIN_LAPLACIAN_VARIANCE:
+        issues.append(
+            {
+                "code": "IMAGE_TOO_BLURRY",
+                "message": (
+                    "The photo looks blurry. Hold the camera steady 10-15 cm from the skin and "
+                    "tap the screen to focus before taking it."
+                ),
+                "value": metrics.laplacian_variance,
+                "threshold": BLUR_MIN_LAPLACIAN_VARIANCE,
+            }
+        )
+    return issues
+
+
+class ImageQualityError(ValidationAppError):
+    """Raised when a photo is too small, dark, washed out or blurry to screen reliably."""
+
+    def __init__(self, metrics: QualityMetrics, issues: list[dict[str, Any]]) -> None:
+        super().__init__(
+            message=str(issues[0]["message"]),
+            code=str(issues[0]["code"]),
+            details={"issues": issues, "metrics": asdict(metrics)},
+        )
+
+
+def enforce_image_quality(image: Image.Image) -> QualityMetrics:
+    """Raises ImageQualityError (422) if the photo fails any capture-quality check."""
+    metrics = measure_image_quality(image)
+    issues = image_quality_issues(metrics)
+    if issues:
+        raise ImageQualityError(metrics, issues)
+    return metrics
 
 
 def process_image_full(raw_bytes: bytes) -> tuple[torch.Tensor, Image.Image, tuple[int, int]]:

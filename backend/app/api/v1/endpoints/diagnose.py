@@ -16,7 +16,11 @@ from app.schemas.diagnosis import (
     DiagnosticResultDTO,
     PatientNotesDTO,
 )
-from app.services.image_processor import process_image_full, validate_image_payload
+from app.services.image_processor import (
+    enforce_image_quality,
+    process_image_full,
+    validate_image_payload,
+)
 from app.services.medlineplus import enrich_cure_plan
 from app.services.model_engine import get_inference_engine
 from app.services.patient_notes import apply_patient_notes
@@ -75,6 +79,9 @@ async def diagnose_skin_image(
 
     # Process image through EXIF transposition and ImageNet normalization per F3.AC1
     tensor, pil_image, _ = process_image_full(raw_bytes)
+
+    # Reject photos that are too small, dark, washed out or blurry (same thresholds as the UI)
+    enforce_image_quality(pil_image)
 
     # Execute 3-stage skin validation and deep learning forward pass per F3.AC2–F3.AC4
     engine = get_inference_engine()

@@ -34,6 +34,26 @@ def create_test_image_bytes(
     return buffer.getvalue()
 
 
+def create_textured_image_bytes(
+    format_type: str = "PNG",
+    size: tuple[int, int] = (256, 256),
+    color: tuple[int, int, int] = (210, 105, 30),
+) -> bytes:
+    """Like create_test_image_bytes, plus mild sensor-like noise so it passes the blur gate.
+
+    Perfectly flat synthetic images have zero Laplacian variance and are (correctly)
+    rejected by the endpoint as blurry.
+    """
+    rng = np.random.default_rng(7)
+    arr = np.zeros((size[1], size[0], 3), dtype=np.int16) + np.array(color, dtype=np.int16)
+    arr += rng.integers(-10, 11, size=arr.shape, dtype=np.int16)
+    buffer = io.BytesIO()
+    Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGB").save(
+        buffer, format=format_type
+    )
+    return buffer.getvalue()
+
+
 def create_distant_skin_bytes() -> bytes:
     """Generates a textured partial-skin-with-background image to test LOW_DETAIL gate."""
     rng = np.random.default_rng(42)
@@ -236,8 +256,9 @@ def test_cure_plans_exist_for_all_fungal_subtypes() -> None:
 @pytest.mark.asyncio
 async def test_diagnose_endpoint_guest_user(async_client: AsyncClient) -> None:
     """Verifies that guest users can execute diagnosis without authentication per user flow."""
-    image_bytes = create_test_image_bytes(format_type="PNG", size=(256, 256))
-    files = {"image": ("skin_lesion.png", image_bytes, "image/png")}
+    # A real photo: flat synthetic colours now fail the capture-quality (blur) gate.
+    image_bytes = (SAMPLE_IMAGES_DIR / "sample_tinea_corporis.jpg").read_bytes()
+    files = {"image": ("skin_lesion.jpg", image_bytes, "image/jpeg")}
 
     response = await async_client.post("/api/v1/diagnose", files=files)
     assert response.status_code == 200
@@ -263,7 +284,9 @@ async def test_diagnose_endpoint_non_skin_skips_history(async_client: AsyncClien
     token = reg_res.json()["data"]["token"]["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    blue_bytes = create_test_image_bytes(format_type="PNG", size=(256, 256), color=(30, 90, 210))
+    blue_bytes = create_textured_image_bytes(
+        format_type="PNG", size=(256, 256), color=(30, 90, 210)
+    )
     files = {"image": ("sky_wall.png", blue_bytes, "image/png")}
 
     diag_res = await async_client.post("/api/v1/diagnose", files=files, headers=headers)

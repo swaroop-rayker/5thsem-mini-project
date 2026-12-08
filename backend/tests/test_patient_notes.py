@@ -2,6 +2,7 @@
 
 import io
 
+import numpy as np
 import pytest
 from httpx import AsyncClient
 from PIL import Image
@@ -86,8 +87,12 @@ def test_highlight_text_is_always_verbatim_from_the_plan() -> None:
 
 
 def _jpeg() -> bytes:
+    """A 300x300 skin-toned photo with mild noise, so it passes the capture-quality gate."""
+    rng = np.random.default_rng(3)
+    arr = np.full((300, 300, 3), (200, 150, 130), dtype=np.int16)
+    arr += rng.integers(-10, 11, size=arr.shape, dtype=np.int16)
     buf = io.BytesIO()
-    Image.new("RGB", (64, 64), (200, 150, 130)).save(buf, format="JPEG")
+    Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGB").save(buf, format="JPEG")
     return buf.getvalue()
 
 

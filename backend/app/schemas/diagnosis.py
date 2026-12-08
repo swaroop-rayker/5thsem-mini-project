@@ -95,6 +95,19 @@ class CurePlanDTO(BaseModel):
     treatment_sequence: list[CureStepDTO]
     medical_disclaimer: str
 
+    # Live patient-education attribution (MedlinePlus Connect); absent when offline.
+    icd10_code: str | None = Field(default=None, description="ICD-10-CM code, e.g. B35.4")
+    source_name: str | None = Field(default=None, description="Publisher of source_summary")
+    source_title: str | None = Field(default=None, description="Title of the source topic page")
+    source_url: str | None = Field(default=None, description="Link to the full source article")
+    source_summary: str | None = Field(
+        default=None,
+        description="Sanitised HTML summary (p, ul, ol, li, strong, em, br only)",
+    )
+    retrieved_at: str | None = Field(
+        default=None, description="ISO-8601 UTC time the summary was fetched"
+    )
+
 
 class ExecutionMetadataDTO(BaseModel):
     """Execution telemetry for model inference forward pass."""

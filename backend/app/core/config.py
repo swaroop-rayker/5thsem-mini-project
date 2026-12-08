@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # Reject registrations whose email domain has no DNS / mail exchanger.
     EMAIL_DNS_CHECK: bool = True
 
+    # Live cure-plan summaries from MedlinePlus Connect (falls back to curated text).
+    MEDLINEPLUS_ENABLED: bool = True
+    MEDLINEPLUS_CACHE_FILE: str = "data/medlineplus_cache.json"
+
     # Database configuration
     DATABASE_URL: str = "sqlite+aiosqlite:///./data/skin_fungal.sqlite3"
 

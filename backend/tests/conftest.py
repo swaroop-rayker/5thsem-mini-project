@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncGenerator
 
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -13,10 +14,23 @@ from app.main import app
 
 
 @pytest.fixture(autouse=True)
-def isolate_auth_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fresh rate-limit counters per test; no real DNS lookups unless a test opts in."""
+def isolate_external_state(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """Fresh rate-limit counters and caches per test; no real network unless a test opts in."""
+    from app.services import medlineplus
+
     auth_limiter.reset()
     monkeypatch.setattr(get_settings(), "EMAIL_DNS_CHECK", False)
+    monkeypatch.setattr(get_settings(), "MEDLINEPLUS_ENABLED", False)
+    monkeypatch.setattr(
+        get_settings(), "MEDLINEPLUS_CACHE_FILE", str(tmp_path / "medlineplus_cache.json")
+    )
+    medlineplus.reset_cache()
+    # Any accidental real request fails fast instead of hitting the internet.
+    monkeypatch.setattr(
+        medlineplus,
+        "_transport",
+        httpx.MockTransport(lambda request: httpx.Response(599, text="network disabled in tests")),
+    )
 
 # Real SQLite in-memory test database with WAL emulation
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"

@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { DiagnosticResultDTO } from '../types';
+import { sanitizeSummaryHtml } from '../utils/safeHtml';
 
 interface DiagnosticCardProps {
   result: DiagnosticResultDTO;
@@ -360,6 +361,41 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                 </div>
 
                 <p className="text-ink-secondary leading-relaxed">{curePlan.summary}</p>
+
+                {/* Live patient-education summary (MedlinePlus Connect) */}
+                {curePlan.source_summary && curePlan.source_url && (
+                  <div className="p-3 rounded border border-hairline bg-surface space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-mono uppercase tracking-wider font-bold text-ink-primary">
+                        About this condition{curePlan.source_title ? ` — ${curePlan.source_title}` : ''}
+                      </span>
+                      {curePlan.icd10_code && (
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-subtle border border-hairline text-ink-secondary">
+                          ICD-10 {curePlan.icd10_code}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="medline-summary text-ink-secondary leading-relaxed space-y-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                      dangerouslySetInnerHTML={{ __html: sanitizeSummaryHtml(curePlan.source_summary) }}
+                    />
+                    <p className="text-[10px] text-ink-muted">
+                      Source:{' '}
+                      <a
+                        href={curePlan.source_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline hover:text-ink-primary"
+                      >
+                        {curePlan.source_name ?? 'MedlinePlus'}
+                      </a>
+                      {curePlan.retrieved_at && (
+                        <> · retrieved {new Date(curePlan.retrieved_at).toLocaleDateString()}</>
+                      )}
+                      {' '}· patient education, not a prescription
+                    </p>
+                  </div>
+                )}
 
                 {/* 2-Column Medication Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

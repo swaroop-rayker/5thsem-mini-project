@@ -32,6 +32,13 @@ export interface CurePlanDTO {
   total_duration: string;
   treatment_sequence: CureStepDTO[];
   medical_disclaimer: string;
+  /** Live MedlinePlus attribution; null/absent when the service was unreachable. */
+  icd10_code?: string | null;
+  source_name?: string | null;
+  source_title?: string | null;
+  source_url?: string | null;
+  source_summary?: string | null;
+  retrieved_at?: string | null;
 }
 
 export interface ProbabilityBreakdown {

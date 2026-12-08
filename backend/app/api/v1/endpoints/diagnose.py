@@ -16,6 +16,7 @@ from app.schemas.diagnosis import (
     DiagnosticResultDTO,
 )
 from app.services.image_processor import process_image_full, validate_image_payload
+from app.services.medlineplus import enrich_cure_plan
 from app.services.model_engine import get_inference_engine
 
 router = APIRouter()
@@ -71,6 +72,10 @@ async def diagnose_skin_image(
     # Execute 3-stage skin validation and deep learning forward pass per F3.AC2–F3.AC4
     engine = get_inference_engine()
     result = engine.predict(tensor, pil_image=pil_image)
+
+    # Attach live MedlinePlus patient-education summary (falls back silently when offline)
+    if result.cure_plan is not None:
+        result.cure_plan = await enrich_cure_plan(result.cure_plan)
 
     # Persist clinical audit history only when skin diagnosis actually executed (DATA-001)
     if optional_user and result.diagnosis_performed:

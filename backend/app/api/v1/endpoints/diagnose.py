@@ -1,7 +1,7 @@
 """Diagnosis API endpoints: image inference and diagnostic audit history."""
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, UploadFile, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -11,6 +11,7 @@ from app.core.security import decode_access_token
 from app.models.diagnosis import Diagnosis
 from app.models.user import User
 from app.schemas.diagnosis import (
+    ClearHistoryResponseData,
     DiagnosisHistoryItemDTO,
     DiagnosisHistoryResponseData,
     DiagnosticResultDTO,
@@ -68,6 +69,10 @@ async def diagnose_skin_image(
     diabetes: bool = Form(default=False),
     child_under_12: bool = Form(default=False),
     other_medication: bool = Form(default=False),
+    override_quality: bool = Form(
+        default=False,
+        description="Screen despite photo-quality warnings (small, dark, washed out, blurry)",
+    ),
     optional_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> ResponseEnvelope[DiagnosticResultDTO]:
@@ -80,12 +85,14 @@ async def diagnose_skin_image(
     # Process image through EXIF transposition and ImageNet normalization per F3.AC1
     tensor, pil_image, _ = process_image_full(raw_bytes)
 
-    # Reject photos that are too small, dark, washed out or blurry (same thresholds as the UI)
-    enforce_image_quality(pil_image)
+    # Reject photos that are too small, dark, washed out or blurry (same thresholds as the UI).
+    # override_quality lets the user knowingly screen it anyway; warnings are disclosed.
+    _, overridden = enforce_image_quality(pil_image, allow_override=override_quality)
 
     # Execute 3-stage skin validation and deep learning forward pass per F3.AC2–F3.AC4
     engine = get_inference_engine()
     result = engine.predict(tensor, pil_image=pil_image)
+    result.quality_warnings = [str(issue["code"]) for issue in overridden]
 
     # Attach live MedlinePlus patient-education summary (falls back silently when offline)
     if result.cure_plan is not None:
@@ -158,3 +165,22 @@ async def get_diagnosis_history(
 
     data = DiagnosisHistoryResponseData(total_records=total, items=items)
     return ResponseEnvelope[DiagnosisHistoryResponseData](data=data)
+
+
+@router.delete(
+    "/history",
+    response_model=ResponseEnvelope[ClearHistoryResponseData],
+    summary="Clear Diagnosis History",
+    description="Permanently deletes every audit record of the authenticated user (not undoable).",
+)
+async def clear_diagnosis_history(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> ResponseEnvelope[ClearHistoryResponseData]:
+    """Deletes only the caller's own diagnoses and reports how many were removed."""
+    result = await db.execute(delete(Diagnosis).where(Diagnosis.user_id == current_user.id))
+    await db.flush()
+    deleted = int(getattr(result, "rowcount", 0) or 0)
+    return ResponseEnvelope[ClearHistoryResponseData](
+        data=ClearHistoryResponseData(deleted_records=deleted)
+    )

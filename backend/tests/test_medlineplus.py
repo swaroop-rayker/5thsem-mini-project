@@ -58,6 +58,13 @@ def _install(monkeypatch: pytest.MonkeyPatch, handler) -> list[httpx.Request]:
     return calls
 
 
+def _condition_calls(calls: list[httpx.Request]) -> list[httpx.Request]:
+    """Only the ICD-10 condition lookups (drug lookups use RxNorm)."""
+    return [
+        c for c in calls if c.url.params["mainSearchCriteria.v.cs"] == medlineplus.ICD10_CM_SYSTEM
+    ]
+
+
 @pytest.mark.asyncio
 async def test_enriches_plan_with_sanitised_attributed_summary(
     enabled: None, monkeypatch: pytest.MonkeyPatch
@@ -68,7 +75,7 @@ async def test_enriches_plan_with_sanitised_attributed_summary(
 
     enriched = await medlineplus.enrich_cure_plan(plan)
 
-    params = calls[0].url.params
+    params = _condition_calls(calls)[0].url.params
     assert params["mainSearchCriteria.v.cs"] == "2.16.840.1.113883.6.90"
     assert params["mainSearchCriteria.v.c"] == "B35.4"
     assert params["knowledgeResponseType"] == "application/json"
@@ -140,7 +147,7 @@ async def test_cache_serves_repeat_requests_and_persists_to_file(
 
     await medlineplus.enrich_cure_plan(plan)
     await medlineplus.enrich_cure_plan(plan)
-    assert len(calls) == 1  # second call served from memory
+    assert len(_condition_calls(calls)) == 1  # second call served from memory
 
     cache_file = Path(get_settings().MEDLINEPLUS_CACHE_FILE)
     stored = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -149,7 +156,7 @@ async def test_cache_serves_repeat_requests_and_persists_to_file(
     # A fresh process (empty memory) reads the file instead of the network.
     medlineplus.reset_cache()
     await medlineplus.enrich_cure_plan(plan)
-    assert len(calls) == 1
+    assert len(_condition_calls(calls)) == 1
 
 
 @pytest.mark.asyncio
@@ -167,7 +174,7 @@ async def test_expired_cache_refetches_but_stale_copy_survives_outage(
     calls = _install(monkeypatch, lambda r: httpx.Response(503))
 
     enriched = await medlineplus.enrich_cure_plan(plan)
-    assert len(calls) == 1  # it did try to refresh
+    assert len(_condition_calls(calls)) == 1  # it did try to refresh
     assert enriched.source_url == "https://medlineplus.gov/tineainfections.html"
 
 

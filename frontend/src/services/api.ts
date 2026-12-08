@@ -201,11 +201,13 @@ export async function updateMyPreferences(theme: string): Promise<UserPreference
 
 export async function diagnoseSkinImage(
   file: File,
-  notes?: PatientNotes
+  notes?: PatientNotes,
+  overrideQuality = false
 ): Promise<DiagnosticResultDTO> {
   const token = getStoredToken();
   const formData = new FormData();
   formData.append('image', file);
+  if (overrideQuality) formData.append('override_quality', 'true');
   if (notes) {
     (Object.keys(notes) as (keyof PatientNotes)[]).forEach((key) => {
       if (notes[key]) formData.append(key, 'true');
@@ -225,6 +227,19 @@ export async function diagnoseSkinImage(
     body: formData,
   });
   return handleResponse<DiagnosticResultDTO>(response);
+}
+
+/** Permanently deletes every audit-log record of the signed-in user. */
+export async function clearDiagnosisHistory(): Promise<{ deleted_records: number }> {
+  const token = getStoredToken();
+  const response = await fetch(`${API_BASE}/diagnose/history`, {
+    method: 'DELETE',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token || ''}`,
+    },
+  });
+  return handleResponse<{ deleted_records: number }>(response);
 }
 
 export async function fetchDiagnosisHistory(limit = 20, offset = 0): Promise<DiagnosisHistoryResponseData> {

@@ -12,6 +12,13 @@ import {
 import { DiagnosticResultDTO, PatientNotes, PlanSection } from '../types';
 import { sanitizeSummaryHtml } from '../utils/safeHtml';
 
+const QUALITY_WARNING_LABELS: Record<string, string> = {
+  IMAGE_RESOLUTION_TOO_LOW: 'too small',
+  IMAGE_TOO_DARK: 'too dark',
+  IMAGE_OVEREXPOSED: 'washed out',
+  IMAGE_TOO_BLURRY: 'blurry',
+};
+
 const NOTE_LABELS: [keyof PatientNotes, string][] = [
   ['pregnant_or_breastfeeding', 'Pregnant or breastfeeding'],
   ['liver_disease', 'Liver disease'],
@@ -39,6 +46,7 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
   const isInfected = result.verdict === 'INFECTED';
   const isNonSkin = result.verdict === 'NON_SKIN';
   const isNeedsCloseup = result.verdict === 'NEEDS_CLOSEUP';
+  const isNonFungal = result.verdict === 'NON_FUNGAL';
 
   const { skin_analysis: skinAnalysis, cure_plan: curePlan } = result;
 
@@ -75,6 +83,35 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
       </span>
     );
   };
+  // Official MedlinePlus drug pages, shown under the box matching how the plan uses each drug.
+  const drugLinks = curePlan?.drug_links ?? [];
+  const DrugLinks: React.FC<{ route: 'topical' | 'oral' }> = ({ route }) => {
+    const links = drugLinks.filter((l) => l.routes.includes(route));
+    if (links.length === 0) return null;
+    const retrieved = new Date(links[0].retrieved_at).toLocaleDateString();
+    return (
+      <div className="pt-1.5 border-t border-hairline space-y-1">
+        <span className="block text-[9px] font-mono uppercase tracking-wider text-ink-muted">
+          Official drug information · MedlinePlus
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {links.map((l) => (
+            <a
+              key={l.rxcui}
+              href={l.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`${l.title} — MedlinePlus (U.S. National Library of Medicine), retrieved ${retrieved}`}
+              className="text-[11px] px-1.5 py-0.5 rounded border border-hairline bg-subtle/50 text-accent-ink hover:underline"
+            >
+              {l.title} ↗
+            </a>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   const markClass = (section: PlanSection, index: number): string =>
     labelsFor(section, index).length > 0
       ? 'rounded px-1 -mx-1 bg-[var(--status-closeup-bg,#fff7e6)] ring-1 ring-[var(--status-closeup-border,#f0b429)]'
@@ -88,7 +125,7 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
         border: 'var(--status-nonskin-border)',
         ink: 'var(--status-nonskin-ink)',
       }
-    : isNeedsCloseup
+    : isNeedsCloseup || isNonFungal
       ? {
           bg: 'var(--status-closeup-bg)',
           border: 'var(--status-closeup-border)',
@@ -120,6 +157,38 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
           {result.diagnosis_performed ? 'Stage 2: Executed' : 'Stage 2: Halted'}
         </span>
       </div>
+
+      {/* Photo-quality warnings the user chose to override */}
+      {result.quality_warnings && result.quality_warnings.length > 0 && (
+        <div
+          role="note"
+          className="px-4 py-2 border-b text-[11px] leading-relaxed"
+          style={{
+            backgroundColor: 'var(--status-closeup-bg)',
+            borderColor: 'var(--status-closeup-border)',
+            color: 'var(--status-closeup-ink)',
+          }}
+        >
+          <strong>Screened despite photo warnings:</strong>{' '}
+          {result.quality_warnings.map((code) => QUALITY_WARNING_LABELS[code] ?? code).join(', ')}.
+          Treat this result with extra caution and retake the photo if you can.
+        </div>
+      )}
+
+      {/* Body-site plausibility disclosure */}
+      {result.body_site && (
+        <div className="px-4 py-2 border-b border-hairline bg-subtle/40 text-[11px] text-ink-secondary leading-relaxed">
+          <strong className="text-ink-primary">Body site:</strong> {result.body_site}.
+          {result.site_adjusted_subtypes && result.site_adjusted_subtypes.length > 0 && (
+            <>
+              {' '}
+              {result.site_adjusted_subtypes.join(' and ')}{' '}
+              {result.site_adjusted_subtypes.length === 1 ? 'was' : 'were'} down-weighted because{' '}
+              {result.site_adjusted_subtypes.length === 1 ? 'it does' : 'they do'} not occur there.
+            </>
+          )}
+        </div>
+      )}
 
       {/* Stage 1 Optical Quality Gate 3-Cell Bar */}
       <div className="grid grid-cols-3 divide-x divide-hairline border-b border-hairline bg-subtle/50 text-xs tabular-nums">
@@ -202,7 +271,9 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                     ? 'Screening Halted — Non-Skin Upload'
                     : isNeedsCloseup
                       ? 'Framing Warning — Close-Up Required'
-                      : `Stage 2 Diagnostic Verdict // ${result.verdict}`}
+                      : isNonFungal
+                        ? 'Stage 2 Diagnostic Verdict // Non-Fungal'
+                        : `Stage 2 Diagnostic Verdict // ${result.verdict}`}
                 </span>
                 {result.diagnosis_performed && result.is_uncertain && (
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-hairline bg-surface text-ink-primary">
@@ -218,21 +289,35 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                     ? 'Send a More Detailed Close-Up Photo'
                     : isHealthy
                       ? 'Healthy Skin Tissue (Normal Control)'
-                      : `INFECTED — ${result.infection_subtype}`}
+                      : isNonFungal
+                        ? 'Not a Convincing Fungal Infection'
+                        : `INFECTED — ${result.infection_subtype}`}
               </h3>
+              {isNonFungal && (
+                <p className="text-xs text-ink-secondary mt-0.5">
+                  {result.possible_condition
+                    ? `Pattern is closer to ${result.possible_condition}. `
+                    : ''}
+                  See a dermatologist; don't start antifungal treatment on this result.
+                </p>
+              )}
             </div>
           </div>
 
           {/* Large Tabular Confidence / Detail Readout */}
           <div className="sm:text-right flex-shrink-0 pl-8 sm:pl-0">
             <span className="block text-[10px] font-mono uppercase tracking-wider text-ink-secondary">
-              {result.diagnosis_performed ? 'Confidence' : 'Detail Score'}
+              {isNonFungal ? 'Fungal Evidence' : result.diagnosis_performed ? 'Confidence' : 'Detail Score'}
             </span>
             <span
               className="text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-tight"
               style={{ color: statusStyles.ink }}
             >
-              {result.diagnosis_performed ? result.confidence_percentage : skinAnalysis.closeness_percentage}
+              {isNonFungal
+                ? 'LOW'
+                : result.diagnosis_performed
+                  ? result.confidence_percentage
+                  : skinAnalysis.closeness_percentage}
             </span>
           </div>
         </div>
@@ -474,6 +559,13 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                   </div>
                 )}
 
+                {/* Provenance of the medication sections */}
+                <p className="text-[11px] text-ink-muted leading-relaxed">
+                  Medicines, doses and schedules below are curated by the project team (not from
+                  MedlinePlus) and must be confirmed by a doctor.
+                  {drugLinks.length > 0 && ' Each medicine links to its official MedlinePlus drug page.'}
+                </p>
+
                 {/* 2-Column Medication Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div className="p-3 rounded border border-hairline bg-surface space-y-2">
@@ -488,6 +580,7 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                         </li>
                       ))}
                     </ul>
+                    <DrugLinks route="topical" />
                   </div>
 
                   <div className="p-3 rounded border border-hairline bg-surface space-y-2">
@@ -514,6 +607,7 @@ export const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ result }) => {
                         </li>
                       ))}
                     </ul>
+                    <DrugLinks route="oral" />
                   </div>
                 </div>
 

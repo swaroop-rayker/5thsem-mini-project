@@ -3,7 +3,8 @@ import { AlertCircle, Camera, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { QualityIssue, imageQualityIssues, measureImageQuality } from '../utils/imageQuality';
 
 interface DropzoneProps {
-  onDiagnose: (file: File) => void;
+  /** overrideQuality: screen despite dark / washed-out / blurry warnings. */
+  onDiagnose: (file: File, overrideQuality?: boolean) => void;
   loading: boolean;
   disabled?: boolean;
 }
@@ -109,6 +110,13 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onDiagnose, loading, disable
   const handleTriggerDiagnose = () => {
     if (selectedFile && !loading && !disabled && qualityIssues.length === 0) {
       onDiagnose(selectedFile);
+    }
+  };
+
+  // Any retake warning may be knowingly overridden; the result discloses it.
+  const handleDiagnoseAnyway = () => {
+    if (selectedFile && !loading && !disabled) {
+      onDiagnose(selectedFile, true);
     }
   };
 
@@ -315,6 +323,18 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onDiagnose, loading, disable
                     <li key={issue.code}>{issue.message}</li>
                   ))}
                 </ul>
+                <div className="pt-1 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDiagnoseAnyway}
+                    disabled={loading || disabled}
+                    className="px-2.5 py-1 rounded border text-[11px] font-semibold bg-surface hover:bg-subtle disabled:opacity-50"
+                    style={{ borderColor: 'var(--status-closeup-border)', color: 'var(--status-closeup-ink)' }}
+                  >
+                    {loading ? 'Screening…' : 'Run screening anyway'}
+                  </button>
+                  <span className="text-[11px]">Results may be less reliable.</span>
+                </div>
               </div>
             )}
 

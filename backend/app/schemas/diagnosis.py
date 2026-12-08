@@ -133,6 +133,19 @@ class PlanHighlightDTO(BaseModel):
     text: str
 
 
+class DrugInfoLinkDTO(BaseModel):
+    """Official MedlinePlus drug-information page for a medicine named in the plan."""
+
+    drug: str = Field(..., description="Medicine as named in the plan, e.g. 'Clotrimazole'")
+    rxcui: str = Field(..., description="RxNorm ingredient code used for the lookup")
+    routes: list[Literal["topical", "oral"]] = Field(
+        ..., description="How the curated plan uses it"
+    )
+    title: str = Field(..., description="MedlinePlus page title, e.g. 'Clotrimazole Topical'")
+    url: str = Field(..., description="https://medlineplus.gov/druginfo/... page")
+    retrieved_at: str
+
+
 class CurePlanDTO(BaseModel):
     """Structured preliminary treatment and hygiene plan for a detected fungal infection."""
 
@@ -158,6 +171,10 @@ class CurePlanDTO(BaseModel):
         default=None, description="ISO-8601 UTC time the summary was fetched"
     )
 
+    # Official drug pages (MedlinePlus, by RxNorm code) for medicines the plan names.
+    # Doses and schedules in the plan text stay curated by the project.
+    drug_links: list[DrugInfoLinkDTO] = Field(default_factory=list)
+
     # Patient-specific notes (rule-based; highlights point at existing plan lines only).
     patient_notes: PatientNotesDTO | None = None
     patient_highlights: list[PlanHighlightDTO] = Field(default_factory=list)
@@ -177,7 +194,10 @@ class DiagnosticResultDTO(BaseModel):
     diagnosis_id: str
     verdict: str = Field(
         ...,
-        description="Categorical outcome: HEALTHY, INFECTED, NON_SKIN, or NEEDS_CLOSEUP",
+        description=(
+            "Categorical outcome: HEALTHY, INFECTED, NON_FUNGAL (abnormal lesion without "
+            "convincing fungal evidence), NON_SKIN, or NEEDS_CLOSEUP"
+        ),
     )
     diagnosis_performed: bool = Field(
         ...,
@@ -201,6 +221,25 @@ class DiagnosticResultDTO(BaseModel):
         description="Recommended cure plan populated when fungal infection is detected",
     )
     execution_metadata: ExecutionMetadataDTO
+    possible_condition: str | None = Field(
+        default=None,
+        description="For NON_FUNGAL: the closer non-fungal match named by the models",
+    )
+    body_site: str | None = Field(
+        default=None,
+        description="Body site recognised with >= 80% zero-shot confidence (e.g. 'foot')",
+    )
+    site_adjusted_subtypes: list[str] = Field(
+        default_factory=list,
+        description="Location-defined subtypes down-weighted because they don't occur at body_site",
+    )
+    quality_warnings: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Capture-quality warnings the user chose to override (IMAGE_RESOLUTION_TOO_LOW, "
+            "IMAGE_TOO_DARK, IMAGE_OVEREXPOSED, IMAGE_TOO_BLURRY); results may be less reliable"
+        ),
+    )
 
 
 class DiagnosisHistoryItemDTO(BaseModel):
@@ -211,6 +250,12 @@ class DiagnosisHistoryItemDTO(BaseModel):
     infection_subtype: str | None
     confidence_score: float
     created_at: str
+
+
+class ClearHistoryResponseData(BaseModel):
+    """Result of clearing the caller's audit log."""
+
+    deleted_records: int
 
 
 class DiagnosisHistoryResponseData(BaseModel):

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, RefreshCw } from 'lucide-react';
-import { fetchDiagnosisHistory } from '../services/api';
+import { Lock, RefreshCw, Trash2 } from 'lucide-react';
+import { ApiServiceError, clearDiagnosisHistory, fetchDiagnosisHistory } from '../services/api';
 import { DiagnosisHistoryItemDTO } from '../types';
 
 interface HistoryDrawerProps {
@@ -19,6 +19,26 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
   const [items, setItems] = useState<DiagnosisHistoryItemDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(0);
+  const [confirmingClear, setConfirmingClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [clearMsg, setClearMsg] = useState<string | null>(null);
+
+  const handleClearAll = async () => {
+    setClearing(true);
+    setClearMsg(null);
+    try {
+      const res = await clearDiagnosisHistory();
+      setItems([]);
+      setTotal(0);
+      onTotalChange?.(0);
+      setClearMsg(`Deleted ${res.deleted_records} record${res.deleted_records === 1 ? '' : 's'}.`);
+    } catch (err) {
+      setClearMsg(err instanceof ApiServiceError ? err.message : 'Could not clear the audit log.');
+    } finally {
+      setClearing(false);
+      setConfirmingClear(false);
+    }
+  };
 
   const loadHistory = async () => {
     if (!isAuthenticated) {
@@ -74,7 +94,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
         ink: 'var(--status-nonskin-ink)',
       };
     }
-    if (verdict === 'NEEDS_CLOSEUP') {
+    if (verdict === 'NEEDS_CLOSEUP' || verdict === 'NON_FUNGAL') {
       return {
         bg: 'var(--status-closeup-bg)',
         border: 'var(--status-closeup-border)',
@@ -118,9 +138,66 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
             </button>
+            {total > 0 && !confirmingClear && (
+              <button
+                type="button"
+                onClick={() => {
+                  setClearMsg(null);
+                  setConfirmingClear(true);
+                }}
+                disabled={loading || clearing}
+                className="px-2.5 py-1 rounded border border-hairline bg-subtle hover:bg-canvas text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                style={{ color: 'var(--status-infected-ink)' }}
+                title="Delete every record in this audit log"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear all</span>
+              </button>
+            )}
           </div>
         )}
       </div>
+
+      {/* Inline confirmation before a permanent delete */}
+      {isAuthenticated && confirmingClear && (
+        <div
+          role="alertdialog"
+          aria-label="Confirm clearing the audit log"
+          className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 text-xs"
+          style={{
+            backgroundColor: 'var(--status-infected-bg)',
+            borderColor: 'var(--status-infected-border)',
+            color: 'var(--status-infected-ink)',
+          }}
+        >
+          <span>
+            Delete all <strong>{total}</strong> record{total === 1 ? '' : 's'} permanently? This can't be undone.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleClearAll}
+              disabled={clearing}
+              className="px-2.5 py-1 rounded text-white text-xs font-semibold disabled:opacity-50"
+              style={{ backgroundColor: 'var(--status-infected-ink)' }}
+            >
+              {clearing ? 'Deleting…' : 'Delete all'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingClear(false)}
+              disabled={clearing}
+              className="px-2.5 py-1 rounded border border-hairline bg-surface text-ink-primary text-xs font-medium"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isAuthenticated && clearMsg && !confirmingClear && (
+        <div className="px-4 py-2 border-b border-hairline text-xs text-ink-secondary">{clearMsg}</div>
+      )}
 
       {!isAuthenticated ? (
         <div className="p-8 text-center space-y-3">
@@ -164,7 +241,9 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                 const label =
                   item.verdict === 'HEALTHY'
                     ? 'Healthy Skin Tissue'
-                    : item.infection_subtype || 'Infected Skin';
+                    : item.verdict === 'NON_FUNGAL'
+                      ? 'Non-fungal lesion (see a dermatologist)'
+                      : item.infection_subtype || 'Infected Skin';
 
                 return (
                   <tr key={item.id} className="hover:bg-subtle/40 transition-colors">
@@ -182,7 +261,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-semibold text-ink-primary">
-                      {(item.confidence_score * 100).toFixed(1)}%
+                      {item.verdict === 'NON_FUNGAL' ? '—' : `${(item.confidence_score * 100).toFixed(1)}%`}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-ink-secondary">
                       {formatDate(item.created_at)}

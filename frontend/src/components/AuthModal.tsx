@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, KeyRound, Lock, Mail, UserPlus, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, KeyRound, Mail, UserPlus, X } from 'lucide-react';
 import {
   ApiServiceError,
   loginAccount,
@@ -9,6 +9,7 @@ import {
   submitPasswordReset,
 } from '../services/api';
 import { UserDTO } from '../types';
+import { PasswordInput } from './PasswordInput';
 import { PASSWORD_RULES_HINT, friendlyApiMessage, passwordProblems } from '../utils/passwordPolicy';
 
 interface AuthModalProps {
@@ -294,17 +295,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <label className="block text-[11px] font-mono uppercase tracking-wider text-ink-secondary mb-1">
                   Password
                 </label>
-                <div className="relative">
-                  <input
-                    type="password"
-                    required
-                    maxLength={128}
+                <div>
+                  <PasswordInput
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={setPassword}
                     placeholder="••••••••••••"
-                    className="w-full pl-9 pr-3 py-2 bg-canvas border border-hairline rounded text-sm text-ink-primary focus:outline-none focus:border-accent-primary"
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                    withIcon
                   />
-                  <Lock className="w-4 h-4 text-ink-muted absolute left-3 top-2.5" />
                 </div>
               </div>
             )}
@@ -331,17 +329,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <label className="block text-[11px] font-mono uppercase tracking-wider text-ink-secondary mb-1">
                     New Password
                   </label>
-                  <div className="relative">
-                    <input
-                      type="password"
-                      required
+                  <div>
+                    <PasswordInput
                       value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      maxLength={128}
+                      onChange={setNewPassword}
                       placeholder="8+ chars, upper, lower, digit"
-                      className="w-full pl-9 pr-3 py-2 bg-canvas border border-hairline rounded text-sm text-ink-primary focus:outline-none focus:border-accent-primary"
+                      autoComplete="new-password"
+                      withIcon
                     />
-                    <Lock className="w-4 h-4 text-ink-muted absolute left-3 top-2.5" />
                   </div>
                 </div>
               </>

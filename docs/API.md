@@ -188,9 +188,12 @@ When `BREVO_API_KEY` and `EMAIL_SENDER` are configured, `POST /auth/register` re
 * **Form Fields:**
   * `image`: Binary file (JPEG, PNG, WebP $\le$ 10 MB)
   * Optional patient notes (M5), each `"true"` or omitted: `pregnant_or_breastfeeding`, `liver_disease`, `diabetes`, `child_under_12`, `other_medication`.
-* **Capture-quality gate (M5):** before inference, the photo is measured on a copy downscaled to ≤ 512 px. It is rejected with `422` if its shortest side is under 224 px (`IMAGE_RESOLUTION_TOO_LOW`), mean brightness is under 45 (`IMAGE_TOO_DARK`) or over 235 (`IMAGE_OVEREXPOSED`), or the Laplacian variance is under 10 (`IMAGE_TOO_BLURRY`). The browser runs the same check before upload.
+* **Capture-quality gate (M5):** before inference, the photo is measured on a copy downscaled to ≤ 512 px. It is rejected with `422` if its shortest side is under 224 px (`IMAGE_RESOLUTION_TOO_LOW`), mean brightness is under 45 (`IMAGE_TOO_DARK`) or over 235 (`IMAGE_OVEREXPOSED`), or the Laplacian variance is under 10 (`IMAGE_TOO_BLURRY`). The browser runs the same check before upload. Sending the form field `override_quality=true` (the UI's "Run screening anyway" button) screens the photo despite any of these warnings, and lists the overridden codes in the result's `quality_warnings`.
+* **Body-site plausibility:** `body_site` (e.g. `"chest / back / abdomen"`) is set when TinyCLIP recognises the site with ≥ 80% confidence. Location-defined subtypes that can't occur there are down-weighted and listed in `site_adjusted_subtypes`: Tinea Pedis outside the foot or hand, and Tinea Cruris on the foot, hand or face. If DINOv2 is ≥ 50% sure of a specific non-fungal condition, the colour heuristics cannot turn the result into a fungal verdict.
+* **`NON_FUNGAL` verdict:** returned when the lesion is abnormal but neither model finds convincing fungal evidence. Then `infection_subtype` is `"None"`, there is no `cure_plan`, `is_uncertain` is `true`, `possible_condition` names the closer non-fungal match (e.g. `"Psoriasis"`, or `null`), and `clinical_summary` advises a dermatologist rather than antifungals. `probability_breakdown` is still included for reference.
 * **Cure-plan additions (M5)** inside `cure_plan` when infected:
   * `icd10_code` (e.g. `"B35.4"`), plus `source_name`, `source_title`, `source_url`, `source_summary` (HTML reduced to `p, ul, ol, li, strong, em, b, i, br`) and `retrieved_at`, from **MedlinePlus Connect**. They are `null` when the service is unreachable and nothing is cached (7-day cache). Drug and dosing lines are never taken from MedlinePlus.
+  * `drug_links`: `[{drug, rxcui, routes, title, url, retrieved_at}]`, the official MedlinePlus drug-information page for each medicine the plan names. They are looked up live through MedlinePlus Connect by **RxNorm ingredient code** (Terbinafine 37801, Clotrimazole 2623, Ketoconazole 6135, Miconazole 6932, Econazole 3743, Ciclopirox 21090, Nystatin 7597, Selenium Sulfide 36345, Fluconazole 4450, Itraconazole 28031), choosing the dosage form the plan uses (e.g. *Clotrimazole Topical*, not the lozenge). Results are cached for 7 days; failures are remembered for 10 minutes; a link is omitted when unavailable. Steroids named only as "do not apply" are never linked. **Doses and schedules remain curated project text.**
   * `patient_notes` (echo of the ticked notes, or `null`) and `patient_highlights`: `[{factor, factor_label, section, index, text}]`, where each `text` is copied verbatim from the plan section it points to.
 * **Success Response (`200 OK` - Infected Skin Detected):**
 ```json
@@ -299,6 +302,14 @@ When `BREVO_API_KEY` and `EMAIL_SENDER` are configured, `POST /auth/register` re
   "metadata": { "timestamp": "2026-11-02T22:00:00Z" }
 }
 ```
+
+---
+
+### 3.3 Clear Diagnosis History
+* **Endpoint:** `DELETE /api/v1/diagnose/history`
+* **Auth Required:** Yes (Bearer token)
+* **Behaviour:** permanently deletes every audit record of the signed-in user, and only that user's. It cannot be undone. The UI asks for confirmation first ("Clear all" → "Delete all").
+* **Success Response (`200 OK`):** `{"success": true, "data": {"deleted_records": 3}}`. Clearing an empty log returns `0`.
 
 ---
 

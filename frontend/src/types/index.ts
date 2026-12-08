@@ -2,7 +2,7 @@
  * Core TypeScript definitions matching backend API-001 specification.
  */
 
-export type DiagnosticVerdict = 'HEALTHY' | 'INFECTED' | 'NON_SKIN' | 'NEEDS_CLOSEUP';
+export type DiagnosticVerdict = 'HEALTHY' | 'INFECTED' | 'NON_FUNGAL' | 'NON_SKIN' | 'NEEDS_CLOSEUP';
 
 export type SkinDetailLevel = 'NONE' | 'LOW_DETAIL' | 'CLOSE_UP_DETAILED';
 
@@ -41,6 +41,17 @@ export interface CurePlanDTO {
   retrieved_at?: string | null;
   patient_notes?: PatientNotes | null;
   patient_highlights?: PlanHighlight[];
+  /** Official MedlinePlus drug pages for medicines the plan names (doses stay curated). */
+  drug_links?: DrugInfoLink[];
+}
+
+export interface DrugInfoLink {
+  drug: string;
+  rxcui: string;
+  routes: ('topical' | 'oral')[];
+  title: string;
+  url: string;
+  retrieved_at: string;
 }
 
 export interface PatientNotes {
@@ -91,6 +102,14 @@ export interface DiagnosticResultDTO {
   clinical_summary: string;
   cure_plan?: CurePlanDTO | null;
   execution_metadata: ExecutionMetadata;
+  /** For NON_FUNGAL: the closer non-fungal match named by the models. */
+  possible_condition?: string | null;
+  /** Body site recognised with high confidence, e.g. "chest / back / abdomen". */
+  body_site?: string | null;
+  /** Location-defined subtypes down-weighted because they don't occur at body_site. */
+  site_adjusted_subtypes?: string[];
+  /** Photo-quality warnings the user chose to override (screened anyway). */
+  quality_warnings?: string[];
 }
 
 export interface UserDTO {

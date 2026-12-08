@@ -76,6 +76,50 @@ def test_thresholds_are_the_documented_values() -> None:
 
 
 @pytest.mark.asyncio
+async def test_override_screens_washed_out_or_blurry_photo_and_discloses_it(
+    async_client: AsyncClient,
+) -> None:
+    photo = Image.open(SAMPLES / "sample_tinea_corporis.jpg").convert("RGB")
+    blurred = _jpeg(photo.filter(ImageFilter.GaussianBlur(3)))
+    files = {"image": ("photo.jpg", blurred, "image/jpeg")}
+
+    refused = await async_client.post("/api/v1/diagnose", files=files)
+    assert refused.status_code == 422
+
+    res = await async_client.post(
+        "/api/v1/diagnose", files=files, data={"override_quality": "true"}
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["data"]["quality_warnings"] == ["IMAGE_TOO_BLURRY"]
+
+
+@pytest.mark.asyncio
+async def test_override_also_covers_low_resolution(async_client: AsyncClient) -> None:
+    small = Image.open(SAMPLES / "sample_tinea_corporis.jpg").convert("RGB").resize((160, 160))
+    files = {"image": ("tiny.jpg", _jpeg(small), "image/jpeg")}
+
+    refused = await async_client.post("/api/v1/diagnose", files=files)
+    assert refused.status_code == 422
+    assert refused.json()["error"]["code"] == "IMAGE_RESOLUTION_TOO_LOW"
+
+    res = await async_client.post(
+        "/api/v1/diagnose", files=files, data={"override_quality": "true"}
+    )
+    assert res.status_code == 200, res.text
+    assert "IMAGE_RESOLUTION_TOO_LOW" in res.json()["data"]["quality_warnings"]
+
+
+@pytest.mark.asyncio
+async def test_good_photo_has_no_quality_warnings(async_client: AsyncClient) -> None:
+    good = (SAMPLES / "sample_tinea_corporis.jpg").read_bytes()
+    res = await async_client.post(
+        "/api/v1/diagnose", files={"image": ("photo.jpg", good, "image/jpeg")}
+    )
+    assert res.status_code == 200
+    assert res.json()["data"]["quality_warnings"] == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("image", "code"),
     [

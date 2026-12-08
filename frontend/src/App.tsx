@@ -19,6 +19,7 @@ import {
 } from './services/api';
 import { DiagnosticResultDTO, HealthStatusDTO, PatientNotes, UserDTO } from './types';
 import { EMPTY_PATIENT_NOTES, PatientNotesForm } from './components/PatientNotesForm';
+import { PasswordInput } from './components/PasswordInput';
 import { friendlyApiMessage, passwordProblems } from './utils/passwordPolicy';
 
 type ThemeOption = 'light' | 'dark';
@@ -175,13 +176,13 @@ export const App: React.FC = () => {
 
   const [patientNotes, setPatientNotes] = useState<PatientNotes>(EMPTY_PATIENT_NOTES);
 
-  const handleDiagnose = async (file: File) => {
+  const handleDiagnose = async (file: File, overrideQuality = false) => {
     setErrorMsg(null);
     setDiagnosing(true);
     setDiagnosticResult(null);
 
     try {
-      const result = await diagnoseSkinImage(file, patientNotes);
+      const result = await diagnoseSkinImage(file, patientNotes, overrideQuality);
       setDiagnosticResult(result);
       setHistoryCounter((prev) => prev + 1);
 
@@ -600,27 +601,22 @@ export const App: React.FC = () => {
                         <label className="block text-[11px] font-mono uppercase tracking-wider text-ink-secondary mb-1">
                           Current Password
                         </label>
-                        <input
-                          type="password"
-                          required
+                        <PasswordInput
                           value={currentPassword}
-                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          onChange={setCurrentPassword}
                           placeholder="••••••••••••"
-                          className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-sm text-ink-primary focus:outline-none focus:border-accent-primary"
+                          autoComplete="current-password"
                         />
                       </div>
                       <div>
                         <label className="block text-[11px] font-mono uppercase tracking-wider text-ink-secondary mb-1">
                           New Password
                         </label>
-                        <input
-                          type="password"
-                          required
+                        <PasswordInput
                           value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          maxLength={128}
+                          onChange={setNewPassword}
                           placeholder="8+ chars, upper, lower, digit"
-                          className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-sm text-ink-primary focus:outline-none focus:border-accent-primary"
+                          autoComplete="new-password"
                         />
                       </div>
                     </div>

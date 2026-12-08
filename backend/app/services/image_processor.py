@@ -171,13 +171,31 @@ class ImageQualityError(ValidationAppError):
         )
 
 
-def enforce_image_quality(image: Image.Image) -> QualityMetrics:
-    """Raises ImageQualityError (422) if the photo fails any capture-quality check."""
+# Warnings the user may knowingly override ("Run screening anyway"); every overridden
+# warning is disclosed on the result in quality_warnings.
+OVERRIDABLE_QUALITY_CODES = frozenset(
+    {"IMAGE_RESOLUTION_TOO_LOW", "IMAGE_TOO_DARK", "IMAGE_OVEREXPOSED", "IMAGE_TOO_BLURRY"}
+)
+
+
+def enforce_image_quality(
+    image: Image.Image, allow_override: bool = False
+) -> tuple[QualityMetrics, list[dict[str, Any]]]:
+    """Raises ImageQualityError (422) if the photo fails a capture-quality check.
+
+    With allow_override=True, overridable issues (currently all of them) don't raise;
+    they are returned so the result can disclose them.
+    """
     metrics = measure_image_quality(image)
     issues = image_quality_issues(metrics)
-    if issues:
+    blocking = (
+        [i for i in issues if i["code"] not in OVERRIDABLE_QUALITY_CODES]
+        if allow_override
+        else issues
+    )
+    if blocking:
         raise ImageQualityError(metrics, issues)
-    return metrics
+    return metrics, issues
 
 
 def process_image_full(raw_bytes: bytes) -> tuple[torch.Tensor, Image.Image, tuple[int, int]]:

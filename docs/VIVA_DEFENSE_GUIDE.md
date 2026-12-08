@@ -127,7 +127,7 @@ Each of the five fungal subtypes links to a structured `CurePlanDTO` in [cure_pl
 
 ### Q13: Where does the "About this condition" text come from, and can it be trusted?
 **Answer:**  
-It is fetched live from **MedlinePlus Connect**, the U.S. National Library of Medicine's free patient-education service, by the condition's ICD-10-CM code (e.g. B35.4 for tinea corporis). We show the source name, a link and the retrieval date, so every sentence is attributable. Third-party HTML is reduced to a tag allow-list on the server and again in the browser, so it can't inject scripts. Responses are cached for 7 days. If the service is down, the curated plan is shown on its own. Doses never come from MedlinePlus: it is patient education, not a prescribing source.
+It is fetched live from **MedlinePlus Connect**, the U.S. National Library of Medicine's free patient-education service, by the condition's ICD-10-CM code (e.g. B35.4 for tinea corporis). We show the source name, a link and the retrieval date, so every sentence is attributable. Third-party HTML is reduced to a tag allow-list on the server and again in the browser, so it can't inject scripts. Responses are cached for 7 days. If the service is down, the curated plan is shown on its own. Doses never come from MedlinePlus: it is patient education, not a prescribing source. The UI states plainly that medicines, doses and schedules are curated by the project team. Each medicine also links to its **official MedlinePlus drug page** (uses, side effects, precautions), looked up live by its RxNorm code, e.g. clotrimazole 2623. The lookup picks the form the plan means: *Clotrimazole Topical*, not the lozenge, and *Fluconazole* tablets, not the injection.
 
 ---
 
@@ -146,6 +146,14 @@ In two steps. At registration, a DNS lookup rejects domains that don't exist or 
 ### Q16: What stops a user from uploading a blurry or dark photo?
 **Answer:**  
 A capture-quality gate runs twice, in the browser before upload and on the server before inference, with identical thresholds. It needs at least 224 px on the shortest side, mean brightness between 45 and 235 (on a 0–255 scale), and a **variance of the Laplacian** of at least 10. The Laplacian is a second-derivative edge filter, and sharp images have strong, varied edges. We calibrated on our sample photos: real photos score 56–218, and a 2-pixel blur drops them to about 1. Failing photos get a specific retake hint ("hold the camera 10–15 cm away and tap to focus").
+
+---
+
+### Q17: Could the model call a chest rash "athlete's foot"?
+**Answer:**  
+It used to, and fixing it taught us something. A chest photo of widespread scaly plaques came back as *Tinea Pedis 56%*. DINOv2 actually rated it 89% bullous pemphigoid (non-fungal). The subtype came from a hand-tuned colour-heuristic fallback that was allowed to override the transformers. Two fixes followed. First, **body-site plausibility**: TinyCLIP classifies the site zero-shot, and when it is at least 80% sure, subtypes defined by location are down-weighted (Tinea Pedis needs a foot or hand, and Tinea Cruris can't be on the face, hands or feet). Second, a **non-fungal veto**: if DINOv2 is at least 50% confident of a specific non-fungal diagnosis, the colour heuristic can no longer produce a fungal cure plan. A related hole: a flat orange game logo was once diagnosed as athlete's foot. Its orange read as "87% skin", and its flat shading matched a shortcut built for our synthetic calibration samples. That shortcut skipped TinyCLIP's "logo / drawing" check entirely. TinyCLIP now gets a veto: if its best skin similarity is below 0.145, or a non-skin prompt beats skin by at least 0.10, the image is rejected as `NON_SKIN`. The samples score 0.19–0.23; the logo scored 0.10.
+
+Third, a dedicated **`NON_FUNGAL` verdict**. Calling psoriasis or eczema "infected" could push a patient towards useless antifungals and delay the right care. So when neither model finds real fungal evidence, the app says "not a convincing fungal infection", names the closer match, and recommends a dermatologist. The same photo now returns NON_FUNGAL, closer to bullous pemphigoid, with the chest detected as the site and no cure plan.
 
 ---
 

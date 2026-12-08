@@ -7,7 +7,7 @@ import logging
 import os
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +80,46 @@ _FUNGAL_PATHOLOGY_PROTOS = [
     "infected human skin patch with flaky white scales, red blotches, or candidiasis rash",
 ]
 
+# Zero-shot body-site prompts (TinyCLIP). Used only as a plausibility prior: some
+# subtypes are defined by location (Tinea Pedis = feet, Tinea Cruris = groin folds).
+_BODY_SITE_PROTOS: dict[str, tuple[str, ...]] = {
+    "foot": (
+        "a close-up photo of a human foot, toes, sole, or the skin between the toes",
+        "a photo of feet showing peeling skin on the toes or sole",
+    ),
+    "groin": ("a close-up photo of the groin, inner thigh, or buttock skin fold",),
+    "hand": ("a close-up photo of a human hand, palm, or fingers",),
+    "trunk": (
+        "a photo of a person's bare chest, abdomen, back, or torso",
+        "a close-up photo of skin on the chest, back, or stomach",
+    ),
+    "limb": ("a close-up photo of skin on an arm, forearm, elbow, knee, or leg",),
+    "face_neck": ("a close-up photo of a face, neck, or scalp",),
+}
+BODY_SITE_LABELS: dict[str, str] = {
+    "foot": "foot",
+    "groin": "groin / inner thigh",
+    "hand": "hand",
+    "trunk": "chest / back / abdomen",
+    "limb": "arm / leg",
+    "face_neck": "face / neck / scalp",
+}
+# The prior only acts when TinyCLIP is this sure of the site.
+BODY_SITE_CONFIDENCE_MIN = 0.80
+# Multiplier for a subtype that does not occur at the detected site.
+SITE_IMPLAUSIBLE_FACTOR = 0.08
+# Subtype index (0 = Corporis ... 4 = Versicolor) -> sites where it is plausible.
+_SUBTYPE_PLAUSIBLE_SITES: dict[int, frozenset[str]] = {
+    1: frozenset({"foot", "hand"}),  # Tinea Pedis (+ Tinea Manuum in its DINO group)
+    2: frozenset({"groin", "limb", "trunk"}),  # Tinea Cruris: groin, inner thigh, buttocks
+}
+# TinyCLIP veto on the flat-sample shortcut (see _clip_says_not_skin).
+SYNTHETIC_MIN_SKIN_SIM = 0.145
+SYNTHETIC_MAX_NON_MARGIN = 0.10
+
+# DINOv2 confidence above which a specific non-fungal diagnosis vetoes the colour override.
+DINO_NON_FUNGAL_VETO = 0.50
+
 # LaurianeMD/vit-skin-disease class indices
 _VIT_IDX_CANDIDIASIS = 4
 _VIT_IDX_TINEA = 16
@@ -108,6 +148,19 @@ _DINO_SUBTYPE_GROUPS: dict[int, tuple[tuple[str, float], ...]] = {
         ("Tinea Nigra", 1.0),
     ),
 }
+
+
+@dataclass
+class ClassificationOutcome:
+    """Result of the transformer consensus (Stages 2 and 3)."""
+
+    probabilities: torch.Tensor
+    strong_fungal: bool
+    non_fungal_note: str | None = None
+    # Closer non-fungal match named by DINOv2/ViT when strong_fungal is False.
+    possible_condition: str | None = None
+    body_site: str | None = None
+    site_adjusted: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -291,6 +344,8 @@ class ModelInferenceEngine:
         self._clip_processor: Any = None
         self._clip_text_features: torch.Tensor | None = None
         self._clip_pathology_features: torch.Tensor | None = None
+        self._clip_site_features: torch.Tensor | None = None
+        self._clip_site_owner: list[str] = []
         self._vit_model: Any = None
         self._vit_processor: Any = None
         self._dino_model: Any = None
@@ -382,6 +437,18 @@ class ModelInferenceEngine:
                 pf = _extract_feature_tensor(raw_pf)
                 pf = pf / pf.norm(dim=-1, keepdim=True)
 
+                site_prompts = [p for prompts in _BODY_SITE_PROTOS.values() for p in prompts]
+                site_inputs = clip_p(text=site_prompts, return_tensors="pt", padding=True).to(
+                    self.device
+                )
+                sf = _extract_feature_tensor(clip_m.get_text_features(**site_inputs))
+                sf = sf / sf.norm(dim=-1, keepdim=True)
+
+            self._clip_site_features = sf
+            self._clip_site_owner = [
+                site for site, prompts in _BODY_SITE_PROTOS.items() for _ in prompts
+            ]
+
             self._clip_model = clip_m
             self._clip_processor = clip_p
             self._clip_text_features = tf
@@ -400,6 +467,25 @@ class ModelInferenceEngine:
                 exc,
             )
             return False
+
+    def _clip_says_not_skin(self, pil_rgb: Image.Image) -> bool:
+        """TinyCLIP veto for the flat-sample shortcut.
+
+        Calibrated on data/sample_images (best skin similarity 0.19-0.23, non-skin margin
+        <= +0.067) versus a flat orange logo (0.104, +0.116). The skin floor matches the
+        0.145 floor of the main gate. Without TinyCLIP, there is no veto.
+        """
+        if not self._transformers_ready or self._clip_text_features is None:
+            return False
+        n_c, n_d = len(_SKIN_CLOSEUP_PROTOS), len(_SKIN_DISTANT_PROTOS)
+        with torch.inference_mode():
+            inputs = self._clip_processor(images=pil_rgb, return_tensors="pt").to(self.device)
+            iv = _extract_feature_tensor(self._clip_model.get_image_features(**inputs))
+            iv = iv / iv.norm(dim=-1, keepdim=True)
+            sims = (iv @ self._clip_text_features.T)[0]
+        max_skin = max(float(sims[:n_c].max().item()), float(sims[n_c : n_c + n_d].max().item()))
+        s_non = float(sims[n_c + n_d :].max().item())
+        return max_skin < SYNTHETIC_MIN_SKIN_SIM or (s_non - max_skin) >= SYNTHETIC_MAX_NON_MARGIN
 
     def _evaluate_skin_gate(
         self,
@@ -423,6 +509,25 @@ class ModelInferenceEngine:
                         "No human skin was detected (uniform blank or non-dermal surface). "
                         "Diagnosis was not performed—please upload a clear close-up photograph "
                         "of your skin."
+                    ),
+                ),
+            )
+
+        if spatial.is_synthetic_skin_sample and self._clip_says_not_skin(pil_rgb):
+            # Flat, skin-coloured graphics (logos, posters, drawings) must not ride the
+            # calibration-sample shortcut past the TinyCLIP non-skin check.
+            return GateAssessment(
+                outcome="NON_SKIN",
+                skin_analysis=SkinAnalysisDTO(
+                    skin_detected=False,
+                    detail_level="NONE",
+                    detail_label="No Skin Detected",
+                    closeness_score=0.0,
+                    closeness_percentage="0.0%",
+                    skin_coverage_percentage=coverage_pct,
+                    assessment_message=(
+                        "This image looks like a logo, drawing or graphic rather than a photo "
+                        "of skin. Diagnosis halted—please upload a picture of your skin."
                     ),
                 ),
             )
@@ -602,13 +707,43 @@ class ModelInferenceEngine:
         sub_probs = (raw_sub / raw_sub.sum()) * rem
         return torch.cat([torch.tensor([healthy_prob], dtype=torch.float32), sub_probs])
 
+    def _detect_body_site(self, clip_img_feat: torch.Tensor | None) -> tuple[str | None, float]:
+        """Zero-shot body site from TinyCLIP; returns (site, probability) or (None, p) if unsure."""
+        if clip_img_feat is None or self._clip_site_features is None:
+            return None, 0.0
+        with torch.inference_mode():
+            sims = (clip_img_feat @ self._clip_site_features.T)[0] * 100.0
+        best: dict[str, float] = {}
+        for site, score in zip(self._clip_site_owner, sims.tolist(), strict=True):
+            best[site] = max(best.get(site, float("-inf")), score)
+        probs = torch.softmax(torch.tensor(list(best.values())), dim=0)
+        top = int(torch.argmax(probs).item())
+        site, prob = list(best.keys())[top], float(probs[top].item())
+        return (site if prob >= BODY_SITE_CONFIDENCE_MIN else None), prob
+
+    @staticmethod
+    def _apply_site_prior(subtype_scores: list[float], site: str | None) -> list[str]:
+        """Down-weights location-defined subtypes that cannot occur at a confident site.
+
+        Returns the canonical labels that were down-weighted (for disclosure).
+        """
+        adjusted: list[str] = []
+        if site is None:
+            return adjusted
+        for idx, plausible_sites in _SUBTYPE_PLAUSIBLE_SITES.items():
+            if site not in plausible_sites:
+                subtype_scores[idx] *= SITE_IMPLAUSIBLE_FACTOR
+                adjusted.append(CLASS_LABELS[idx + 1])
+        return adjusted
+
     def _run_transformer_classification(
         self,
         pil_rgb: Image.Image,
         input_tensor: torch.Tensor,
         clip_img_feat: torch.Tensor | None = None,
-    ) -> tuple[torch.Tensor, bool, str | None]:
+    ) -> ClassificationOutcome:
         """Executes 4-signal consensus: ViT-22, DINOv2-91, TinyCLIP, and optical biomarkers."""
+        site, _ = self._detect_body_site(clip_img_feat)
         tensor_device = input_tensor.to(self.device)
         with torch.inference_mode():
             vit_inputs = self._vit_processor(images=pil_rgb, return_tensors="pt").to(self.device)
@@ -641,7 +776,9 @@ class ModelInferenceEngine:
                 0.20 + v_candida,
                 0.20,
             ]
-            return self._build_healthy_distribution(healthy_prob, priors), True, None
+            return ClassificationOutcome(
+                self._build_healthy_distribution(healthy_prob, priors), True, body_site=site
+            )
 
         # Stage 3 Fine-Grained Fungal Subtyping via DINOv2-DermNet-91
         with torch.inference_mode():
@@ -664,6 +801,19 @@ class ModelInferenceEngine:
         dino_fungal_mass = sum(subtype_scores)
         has_strong_fungal_signal = v_fungal >= 0.20 or dino_fungal_mass >= 0.22
 
+        # DINOv2's single most likely DermNet label; if it is a confident non-fungal
+        # diagnosis (e.g. psoriasis, eczema, pemphigoid), the colour heuristics below must
+        # not override it into a fungal verdict with a cure plan.
+        fungal_dino_labels = {
+            name for groups in _DINO_SUBTYPE_GROUPS.values() for name, _ in groups
+        }
+        dino_top_idx = int(torch.argmax(dino_probs).item())
+        dino_top_label = str(self._dino_model.config.id2label[dino_top_idx])
+        dino_top_prob = float(dino_probs[dino_top_idx].item())
+        dino_confident_non_fungal = (
+            dino_top_prob >= DINO_NON_FUNGAL_VETO and dino_top_label not in fungal_dino_labels
+        )
+
         # Macro healthy skin guard: when neither transformer finds fungal pathology and
         # optical erythema/dyspigmentation is inactive, treat macro pore relief as healthy.
         if not has_strong_fungal_signal and (
@@ -679,10 +829,20 @@ class ModelInferenceEngine:
                     - 0.15 * max(v_fungal, dino_fungal_mass),
                 ),
             )
-            return self._build_healthy_distribution(healthy_prob, subtype_scores), True, None
+            return ClassificationOutcome(
+                self._build_healthy_distribution(healthy_prob, subtype_scores),
+                True,
+                body_site=site,
+            )
 
         # Optical biomarker confirmation if strong localized lesion/erythema was detected
-        if not has_strong_fungal_signal and lesion_act >= 0.55 and clip_margin < 0.01:
+        # (skipped when DINOv2 is confident the lesion is a specific non-fungal condition)
+        if (
+            not has_strong_fungal_signal
+            and not dino_confident_non_fungal
+            and lesion_act >= 0.55
+            and clip_margin < 0.01
+        ):
             for idx_sub in range(5):
                 subtype_scores[idx_sub] = subtype_scores[idx_sub] * 0.4 + float(
                     bio_probs[idx_sub + 1].item()
@@ -690,23 +850,50 @@ class ModelInferenceEngine:
             dino_fungal_mass = sum(subtype_scores)
             has_strong_fungal_signal = True
 
-        # Non-fungal abnormal skin lesion fallback note
+        # Abnormal lesion without real fungal evidence: name the closer non-fungal match
         non_fungal_note: str | None = None
+        possible_condition: str | None = None
         if not has_strong_fungal_signal:
-            vit_top_idx = int(torch.argmax(vit_probs).item())
-            vit_top_label = str(self._vit_model.config.id2label[vit_top_idx])
-            non_fungal_note = (
-                f"Abnormal skin lesion detected (not normal healthy skin; visual pattern also "
-                f"resembles {vit_top_label} with lower fungal specificity). Differential fungal "
-                f"probabilities are displayed, but clinical dermatology review and KOH "
-                f"microscopy are required before initiating antifungal medication."
+            if dino_confident_non_fungal:
+                resembles = dino_top_label
+            else:
+                vit_top_idx = int(torch.argmax(vit_probs).item())
+                resembles = str(self._vit_model.config.id2label[vit_top_idx])
+            if not any(word in resembles.lower() for word in ("tinea", "candid", "fung")):
+                possible_condition = resembles
+            looks_like = (
+                f"Its visual pattern is closer to {possible_condition}. "
+                if possible_condition
+                else ""
             )
+            non_fungal_note = (
+                "An abnormal skin lesion was found, but the models did not find convincing "
+                f"signs of a fungal infection. {looks_like}Antifungal treatment is not "
+                "advised without a diagnosis: please see a dermatologist, who can confirm "
+                "or rule out a fungal cause (e.g. with KOH microscopy). The fungal "
+                "probabilities below are shown for reference only."
+            )
+
+        # Location-defined subtypes cannot win at a site where they do not occur
+        site_adjusted = self._apply_site_prior(subtype_scores, site)
 
         healthy_prob = min(0.08, v_norm * 0.25)
         raw_sub = torch.tensor([s + 0.015 for s in subtype_scores], dtype=torch.float32)
+        if site_adjusted:
+            # The flat +0.015 smoothing must not let a down-weighted subtype float back up.
+            for label in site_adjusted:
+                sub_idx = [k for k, v in CLASS_LABELS.items() if v == label][0] - 1
+                raw_sub[sub_idx] = subtype_scores[sub_idx] + 0.015 * SITE_IMPLAUSIBLE_FACTOR
         sub_probs = (raw_sub / raw_sub.sum()) * (1.0 - healthy_prob)
         probs = torch.cat([torch.tensor([healthy_prob], dtype=torch.float32), sub_probs])
-        return probs, has_strong_fungal_signal, non_fungal_note
+        return ClassificationOutcome(
+            probs,
+            has_strong_fungal_signal,
+            non_fungal_note=non_fungal_note,
+            possible_condition=possible_condition,
+            body_site=site,
+            site_adjusted=site_adjusted,
+        )
 
     def predict(
         self,
@@ -754,18 +941,18 @@ class ModelInferenceEngine:
                 )
 
             # Stage 2 & Stage 3 Diagnostic Classification
-            has_strong_fungal = True
-            non_fungal_note: str | None = None
             if gate.use_biomarker_fallback or not self._transformers_ready:
-                probabilities = self._run_biomarker_classification(input_tensor)
-            else:
-                probabilities, has_strong_fungal, non_fungal_note = (
-                    self._run_transformer_classification(
-                        rgb_image,
-                        input_tensor=input_tensor,
-                        clip_img_feat=gate.clip_img_feat,
-                    )
+                outcome = ClassificationOutcome(
+                    self._run_biomarker_classification(input_tensor), True
                 )
+            else:
+                outcome = self._run_transformer_classification(
+                    rgb_image,
+                    input_tensor=input_tensor,
+                    clip_img_feat=gate.clip_img_feat,
+                )
+            probabilities = outcome.probabilities
+            has_strong_fungal = outcome.strong_fungal
 
             elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
@@ -784,18 +971,24 @@ class ModelInferenceEngine:
                     "No fungal infection detected.",
                 )
                 cure_plan = None
+            elif not has_strong_fungal:
+                # Abnormal lesion without real fungal evidence: never headline a fungal
+                # subtype or offer an antifungal plan (could delay the right treatment).
+                verdict = "NON_FUNGAL"
+                infection_subtype = "None"
+                clinical_advice = outcome.non_fungal_note or (
+                    "An abnormal skin lesion was found, but not a convincing fungal infection. "
+                    "Please see a dermatologist."
+                )
+                cure_plan = None
             else:
                 verdict = "INFECTED"
                 infection_subtype = CLASS_LABELS[top1_idx]
-                clinical_advice = (
-                    non_fungal_note
-                    if non_fungal_note is not None
-                    else CLINICAL_ADVICE.get(
-                        infection_subtype,
-                        "Clinical dermatological examination recommended.",
-                    )
+                clinical_advice = CLINICAL_ADVICE.get(
+                    infection_subtype,
+                    "Clinical dermatological examination recommended.",
                 )
-                cure_plan = get_cure_plan(infection_subtype) if has_strong_fungal else None
+                cure_plan = get_cure_plan(infection_subtype)
 
             is_uncertain = (confidence < settings.CONFIDENCE_THRESHOLD) or (not has_strong_fungal)
 
@@ -816,6 +1009,9 @@ class ModelInferenceEngine:
                     device=device_str,
                     model_version=model_ver,
                 ),
+                body_site=BODY_SITE_LABELS.get(outcome.body_site) if outcome.body_site else None,
+                site_adjusted_subtypes=outcome.site_adjusted,
+                possible_condition=outcome.possible_condition if verdict == "NON_FUNGAL" else None,
             )
         except Exception as exc:
             raise InferenceAppError(

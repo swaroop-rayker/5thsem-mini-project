@@ -10,23 +10,26 @@ import asyncio
 import html
 import json
 import logging
+import re
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 import httpx
 
 from app.core.config import get_settings
-from app.schemas.diagnosis import CurePlanDTO
+from app.schemas.diagnosis import CurePlanDTO, DrugInfoLinkDTO
 
 logger = logging.getLogger("medlineplus")
 
 SERVICE_URL = "https://connect.medlineplus.gov/service"
 ICD10_CM_SYSTEM = "2.16.840.1.113883.6.90"
+RXNORM_SYSTEM = "2.16.840.1.113883.6.88"
 SOURCE_NAME = "MedlinePlus (U.S. National Library of Medicine)"
 REQUEST_TIMEOUT_SECONDS = 5.0
 CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
@@ -158,42 +161,110 @@ def reset_cache() -> None:
     """Clears the in-memory cache (used by tests)."""
     global _cache_loaded
     _memory_cache.clear()
+    _failed_until.clear()
     _cache_loaded = False
 
 
+# --- Drugs (RxNorm) ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DrugSpec:
+    """A medicine named in the curated plans and its official MedlinePlus drug page.
+
+    rxcui is the RxNorm *ingredient* code (resolved once via NLM RxNav). preferred_title
+    selects the dosage form the plans actually use (e.g. the topical page, not the lozenge).
+    """
+
+    name: str
+    rxcui: str
+    preferred_title: str
+    routes: tuple[Literal["topical", "oral"], ...]  # as used in cure_plans.py
+
+
+DRUGS: tuple[DrugSpec, ...] = (
+    DrugSpec("Terbinafine", "37801", "Terbinafine", ("topical", "oral")),
+    DrugSpec("Clotrimazole", "2623", "Clotrimazole Topical", ("topical",)),
+    DrugSpec("Ketoconazole", "6135", "Ketoconazole Topical", ("topical",)),
+    DrugSpec("Miconazole", "6932", "Miconazole Topical", ("topical",)),
+    DrugSpec("Econazole", "3743", "Econazole Topical", ("topical",)),
+    DrugSpec("Ciclopirox", "21090", "Ciclopirox Topical", ("topical",)),
+    DrugSpec("Nystatin", "7597", "Nystatin Topical", ("topical",)),
+    DrugSpec("Selenium Sulfide", "36345", "Selenium Sulfide", ("topical",)),
+    DrugSpec("Fluconazole", "4450", "Fluconazole", ("oral",)),
+    DrugSpec("Itraconazole", "28031", "Itraconazole", ("oral",)),
+)
+# Never link these forms when the plans mean something else.
+_EXCLUDED_FORMS = ("injection", "vaginal", "lozenge", "buccal")
+
+
+def drugs_in_plan(plan: CurePlanDTO) -> list[DrugSpec]:
+    """Medicines the curated plan text mentions (steroids named only as 'avoid' aren't listed)."""
+    corpus = " ".join(
+        [plan.summary, *plan.topical_ointments, *plan.oral_pills, *plan.home_remedies_and_hygiene]
+        + [step.action for step in plan.treatment_sequence]
+    ).lower()
+    return [d for d in DRUGS if re.search(rf"\b{re.escape(d.name.lower())}\b", corpus)]
+
+
 # --- Fetching ----------------------------------------------------------------------------------
+
+# Short memory of failed or empty lookups so an outage doesn't add a timeout to every request.
+NEGATIVE_CACHE_SECONDS = 10 * 60
+_failed_until: dict[str, float] = {}
+
+
+def _entries(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    entries = payload.get("feed", {}).get("entry") or []
+    return [entries] if isinstance(entries, dict) else list(entries)
+
+
+def _title(entry: dict[str, Any]) -> str:
+    return str(entry.get("title", {}).get("_value", "")).strip()
 
 
 def _pick_entry(code: str, entries: list[dict[str, Any]]) -> dict[str, Any] | None:
     preferred = _PREFERRED_TITLE_WORDS.get(code, ())
     for word in preferred:
         for entry in entries:
-            if word in str(entry.get("title", {}).get("_value", "")).lower():
+            if word in _title(entry).lower():
                 return entry
     return entries[0] if entries else None
 
 
-def _parse_response(code: str, payload: dict[str, Any]) -> MedlinePlusInfo | None:
-    entries = payload.get("feed", {}).get("entry") or []
-    if isinstance(entries, dict):
-        entries = [entries]
-    entry = _pick_entry(code, entries)
+def _pick_drug_entry(spec: DrugSpec, entries: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Exact preferred page first, else a page for this drug in an acceptable form.
+
+    Never returns a page about another drug (combination products can list e.g.
+    hydrocortisone first for miconazole).
+    """
+    for entry in entries:
+        if _title(entry).lower() == spec.preferred_title.lower():
+            return entry
+    name = spec.name.lower()
+    for entry in entries:
+        title = _title(entry).lower()
+        if title.startswith(name) and not any(form in title for form in _EXCLUDED_FORMS):
+            return entry
+    return None
+
+
+def _build_info(key: str, entry: dict[str, Any] | None, require_summary: bool) -> (
+    MedlinePlusInfo | None
+):
     if entry is None:
         return None
-
-    title = str(entry.get("title", {}).get("_value", "")).strip()
+    title = _title(entry)
     links = entry.get("link") or []
     if isinstance(links, dict):
         links = [links]
     url = next((str(link.get("href", "")) for link in links if link.get("href")), "")
     summary = sanitize_summary_html(str(entry.get("summary", {}).get("_value", "")))
-
-    if not title or not summary or not _is_trusted_url(url):
+    if not title or not _is_trusted_url(url) or (require_summary and not summary):
         return None
-
     now = time.time()
     return MedlinePlusInfo(
-        code=code,
+        code=key,
         title=title[:200],
         url=url,
         summary_html=summary,
@@ -202,9 +273,13 @@ def _parse_response(code: str, payload: dict[str, Any]) -> MedlinePlusInfo | Non
     )
 
 
-async def _fetch_remote(code: str) -> MedlinePlusInfo | None:
+def _parse_response(code: str, payload: dict[str, Any]) -> MedlinePlusInfo | None:
+    return _build_info(code, _pick_entry(code, _entries(payload)), require_summary=True)
+
+
+async def _query(code_system: str, code: str) -> dict[str, Any]:
     params = {
-        "mainSearchCriteria.v.cs": ICD10_CM_SYSTEM,
+        "mainSearchCriteria.v.cs": code_system,
         "mainSearchCriteria.v.c": code,
         "knowledgeResponseType": "application/json",
         "informationRecipient.languageCode.c": "en",
@@ -212,44 +287,75 @@ async def _fetch_remote(code: str) -> MedlinePlusInfo | None:
     async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, transport=_transport) as client:
         response = await client.get(SERVICE_URL, params=params)
         response.raise_for_status()
-        return _parse_response(code, response.json())
+        payload: dict[str, Any] = response.json()
+        return payload
+
+
+async def _fetch_remote(code: str) -> MedlinePlusInfo | None:
+    return _parse_response(code, await _query(ICD10_CM_SYSTEM, code))
+
+
+async def _fetch_drug(spec: DrugSpec) -> MedlinePlusInfo | None:
+    payload = await _query(RXNORM_SYSTEM, spec.rxcui)
+    return _build_info(
+        f"rx:{spec.rxcui}", _pick_drug_entry(spec, _entries(payload)), require_summary=False
+    )
+
+
+async def _get_cached(
+    key: str, fetch: Callable[[], Awaitable[MedlinePlusInfo | None]]
+) -> MedlinePlusInfo | None:
+    """Fresh cache hit, else fetch (network outside the lock), else stale cache, else None."""
+    async with _lock:
+        if not _cache_loaded:
+            _load_file_cache()
+        cached = _memory_cache.get(key)
+        if cached and time.time() - cached.fetched_epoch < CACHE_TTL_SECONDS:
+            return cached
+        if _failed_until.get(key, 0.0) > time.time():
+            return cached
+
+    try:
+        fresh = await fetch()
+    except Exception as exc:  # network, timeout, HTTP or JSON errors
+        logger.info("MedlinePlus lookup for %s failed (%s); using fallback.", key, exc)
+        fresh = None
+
+    async with _lock:
+        if fresh is None:
+            _failed_until[key] = time.time() + NEGATIVE_CACHE_SECONDS
+            return cached  # stale cache beats nothing; None means curated-only
+        _failed_until.pop(key, None)
+        _memory_cache[key] = fresh
+        _save_file_cache()
+        return fresh
 
 
 async def get_condition_info(code: str) -> MedlinePlusInfo | None:
     """Returns a fresh-or-cached summary for an ICD-10 code, or None if nothing is available."""
-    async with _lock:
-        if not _cache_loaded:
-            _load_file_cache()
-        cached = _memory_cache.get(code)
-        if cached and time.time() - cached.fetched_epoch < CACHE_TTL_SECONDS:
-            return cached
+    return await _get_cached(code, lambda: _fetch_remote(code))
 
-        try:
-            fresh = await _fetch_remote(code)
-        except Exception as exc:  # network, timeout, HTTP or JSON errors
-            logger.info("MedlinePlus lookup for %s failed (%s); using fallback.", code, exc)
-            fresh = None
 
-        if fresh is not None:
-            _memory_cache[code] = fresh
-            _save_file_cache()
-            return fresh
-        return cached  # stale cache beats nothing; None means curated-only
+async def get_drug_info(spec: DrugSpec) -> MedlinePlusInfo | None:
+    """Returns the official MedlinePlus drug page for a medicine, or None."""
+    return await _get_cached(f"rx:{spec.rxcui}", lambda: _fetch_drug(spec))
 
 
 async def enrich_cure_plan(plan: CurePlanDTO) -> CurePlanDTO:
-    """Adds ICD-10 code and MedlinePlus attribution to a curated plan; never raises."""
+    """Adds ICD-10 code, condition summary and drug-page links to a curated plan; never raises."""
     code = ICD10_BY_CONDITION.get(plan.condition_name)
     if code is None:
         return plan
     update: dict[str, Any] = {"icd10_code": code}
 
     if get_settings().MEDLINEPLUS_ENABLED:
-        try:
-            info = await get_condition_info(code)
-        except Exception:
-            logger.warning("Unexpected MedlinePlus enrichment failure", exc_info=True)
-            info = None
+        drugs = drugs_in_plan(plan)
+        results = await asyncio.gather(
+            get_condition_info(code),
+            *(get_drug_info(d) for d in drugs),
+            return_exceptions=True,
+        )
+        info = results[0] if isinstance(results[0], MedlinePlusInfo) else None
         if info is not None:
             update.update(
                 source_name=SOURCE_NAME,
@@ -258,4 +364,16 @@ async def enrich_cure_plan(plan: CurePlanDTO) -> CurePlanDTO:
                 source_summary=info.summary_html,
                 retrieved_at=info.retrieved_at,
             )
+        update["drug_links"] = [
+            DrugInfoLinkDTO(
+                drug=spec.name,
+                rxcui=spec.rxcui,
+                routes=list(spec.routes),
+                title=drug_info.title,
+                url=drug_info.url,
+                retrieved_at=drug_info.retrieved_at,
+            )
+            for spec, drug_info in zip(drugs, results[1:], strict=True)
+            if isinstance(drug_info, MedlinePlusInfo)
+        ]
     return plan.model_copy(update=update)

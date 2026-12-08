@@ -15,7 +15,8 @@ services:
       - FORCE_CPU=false
       - HF_HOME=/app/models/weights/hf_cache
       - HF_HUB_DISABLE_XET=1
-      - CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]
+      - CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000","https://5thsem-mini-project.duckdns.org"]
+      - CORS_ORIGIN_REGEX=https://.*\.(vercel\.app|duckdns\.org)
     volumes:
       - skin_fungal_data:/app/data
       - model_weights:/app/models/weights
@@ -38,9 +39,32 @@ services:
       backend:
         condition: service_healthy
 
+  caddy:
+    image: caddy:2-alpine
+    container_name: skin_fungal_caddy
+    profiles: ["duckdns"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DUCKDNS_DOMAIN=${DUCKDNS_DOMAIN:-5thsem-mini-project.duckdns.org}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+
 volumes:
   skin_fungal_data:
     driver: local
   model_weights:
     driver: local
-
+  caddy_data:
+    driver: local
+  caddy_config:
+    driver: local

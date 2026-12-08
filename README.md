@@ -65,10 +65,20 @@ Vercel builds and serves the React/Vite static bundle cleanly:
 3. Add the Environment Variable in Vercel when connecting a live backend:
    * `VITE_API_BASE_URL=https://<your-backend-host>`
 
-### 2. Host Backend (`backend/`) Separately
-Because the backend loads PyTorch, Transformers, and ~988 MB of pretrained HuggingFace checkpoints (`TinyCLIP`, `ViT`, `DINOv2`) plus SQLite WAL persistence, it exceeds Vercel's 250 MB serverless function bundle limit and requires a Docker-compatible container host (such as **Hugging Face Spaces Docker SDK**, **Render**, **Railway**, or a VPS running `backend/Dockerfile`).
+### 2. Host Full Stack on Your Own PC with DuckDNS + Caddy HTTPS
+To serve the complete application (frontend + AI backend + SQLite WAL) directly from your Windows PC over `https://5thsem-mini-project.duckdns.org` with automatic Let's Encrypt TLS:
 
-CORS is pre-configured via `CORS_ORIGIN_REGEX=https://.*\.vercel\.app` in [`backend/app/core/config.py`](backend/app/core/config.py) so your Vercel deployment can call the hosted backend directly.
+```bash
+docker compose --profile duckdns up -d
+```
+
+* Requires external TCP ports `80` and `443` forwarded on your router to your host PC's LAN IP, allowed in the host firewall, and non-CGNAT public IPv4 matching DuckDNS.
+* You can also point Vercel's `VITE_API_BASE_URL` at `https://5thsem-mini-project.duckdns.org`.
+
+### 3. Alternative Cloud Backend Host (`backend/`)
+Because the backend loads PyTorch, Transformers, and ~988 MB of pretrained HuggingFace checkpoints (`TinyCLIP`, `ViT`, `DINOv2`) plus SQLite WAL persistence, it exceeds Vercel's 250 MB serverless function bundle limit. If not self-hosting on your PC via DuckDNS, deploy `backend/` on a Docker-capable service (such as **Hugging Face Spaces Docker SDK**, **Render**, or **Railway** using [`backend/Dockerfile`](backend/Dockerfile)).
+
+CORS is pre-configured via `CORS_ORIGIN_REGEX=https://.*\.(vercel\.app|duckdns\.org)` in [`backend/app/core/config.py`](backend/app/core/config.py).
 
 ---
 
